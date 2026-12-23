@@ -2,7 +2,7 @@
 	import type { ShortestFour } from '../shortest-four';
 	import type { Proposal, ProposalId, Route } from '../types';
 
-	let { proposals, winner, selected, activeRoute, ballCount, shortestFour, pending, message, onSelect }: {
+	let { proposals, winner, selected, activeRoute, ballCount, shortestFour, pending, message, planningMs, onSelect }: {
 		proposals: Proposal[];
 		winner: ProposalId | null;
 		selected: ProposalId;
@@ -11,10 +11,12 @@
 		shortestFour: ShortestFour | null;
 		pending: boolean;
 		message: string;
+		planningMs: number | null;
 		onSelect: (id: ProposalId) => void;
 	} = $props();
 
 	const time = (seconds: number) => seconds.toFixed(3);
+	const planningTime = (ms: number) => ms >= 1000 ? `${time(ms / 1000)} s` : ms < 0.1 ? '< 0.1 ms' : `${ms.toFixed(1)} ms`;
 </script>
 
 <aside aria-label="Route proposals">
@@ -36,6 +38,9 @@
 			</button>
 		{/each}
 	</div>
+	{#if planningMs !== null}
+		<p class="planning-time">Planning time <b>{planningTime(planningMs)}</b></p>
+	{/if}
 	<div class="details">
 		{#if activeRoute}
 			<span>Drive <b>{time(activeRoute.driveTime)} s</b></span>
@@ -64,6 +69,8 @@
 	.proposal i { width: 17px; height: 0; border-top: 2px solid var(--route-color); }
 	.proposal-value { color: #c9d2e2; font-variant-numeric: tabular-nums; }
 	.proposal-note { font-size: 11px; padding-left: 25px; color: #8deacb; }
+	.planning-time { margin: 0 0 12px; color: #aab3c5; font-size: 12px; }
+	.planning-time b { color: #eff3f9; font-variant-numeric: tabular-nums; }
 	.details { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: #aab3c5; border-top: 1px solid #303a49; margin-top: auto; padding-top: 12px; }
 	.details b { font-weight: 650; color: #eff3f9; margin-left: 2px; font-variant-numeric: tabular-nums; }
 	aside h2 { margin: 0; font-size: 15px; font-weight: 750; }

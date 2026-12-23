@@ -102,7 +102,7 @@
 			<ProposalList
 				proposals={workspace.proposals} winner={workspace.winner} selected={workspace.selected}
 				activeRoute={workspace.activeRoute} ballCount={workspace.ballCount} onSelect={workspace.selectProposal}
-				shortestFour={workspace.shortestFour} pending={workspace.splinePending} message={workspace.planMessage}
+				shortestFour={workspace.shortestFour} pending={workspace.splinePending} message={workspace.planMessage} planningMs={workspace.planningMs}
 			/>
 		</div>
 		<div class="replay-pane">

@@ -22,6 +22,21 @@ export function makePickupSpline(
 		{ x: 3 * chord * departureScale * Math.cos(start.heading), y: 3 * chord * departureScale * Math.sin(start.heading) },
 		{ x: 3 * chord * arrivalScale * Math.cos(end.heading), y: 3 * chord * arrivalScale * Math.sin(end.heading) }
 	);
+	// The spline lies inside its control-point bounds and the intake cannot reach beyond its tip distance.
+	if (balls.length > 1) {
+		const [a, b, c, d] = curve.controls;
+		const minX = Math.min(a.x, b.x, c.x, d.x);
+		const maxX = Math.max(a.x, b.x, c.x, d.x);
+		const minY = Math.min(a.y, b.y, c.y, d.y);
+		const maxY = Math.max(a.y, b.y, c.y, d.y);
+		const reachSquared = (Math.hypot(robot.intakeOffset, robot.halfWidth) + 2 * CONTACT_EPSILON) ** 2;
+		for (let i = 0; i < balls.length - 1; i++) {
+			const { x, y } = balls[i];
+			const dx = Math.max(minX - x, x - maxX, 0);
+			const dy = Math.max(minY - y, y - maxY, 0);
+			if (dx * dx + dy * dy > reachSquared) return null;
+		}
+	}
 	if (!curve.isRegular()) return null;
 
 	const contacts: number[] = [];

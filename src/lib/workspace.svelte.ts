@@ -25,6 +25,7 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 	let splineWorker: Worker | undefined;
 	let splineTimer: ReturnType<typeof setTimeout> | undefined;
 	let route = $state.raw<Route | null>(null);
+	let planningMs = $state<number | null>(null);
 
 	const shortestFour = $derived(pickupMode === 'shortest-four' ? findShortestFour(fieldSetup.start, fieldSetup.balls) : null);
 	const ballCount = $derived(pickupMode === 'shortest-four' ? shortestFour?.balls.length ?? 0 : fieldSetup.balls.length);
@@ -58,6 +59,7 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 	function planRoutes(delay = 0) {
 		cancelSpline();
 		splineMessage = '';
+		planningMs = null;
 		if (ballCount === 0) {
 			route = null;
 			return;
@@ -85,7 +87,10 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 					if (splineWorker !== worker) return;
 					cancelSpline();
 					if ('error' in data) splineMessage = data.error;
-					else route = data.route;
+					else {
+						route = data.route;
+						planningMs = data.planningMs;
+					}
 				};
 				worker.onerror = () => {
 					if (splineWorker !== worker) return;
@@ -96,7 +101,9 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 			}, delay);
 			return;
 		}
+		const startedAt = performance.now();
 		route = planSegmentation(setup, beamWidth);
+		planningMs = performance.now() - startedAt;
 	}
 
 	function updateSplineSettings(settings: SplineSettings) {
@@ -258,6 +265,7 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 		get splineSettings() { return splineSettings; },
 		get splinePending() { return splinePending; },
 		get planMessage() { return planMessage; },
+		get planningMs() { return planningMs; },
 		get proposals() { return proposals; },
 		get winner() { return winner; },
 		get selected() { return selected; },
