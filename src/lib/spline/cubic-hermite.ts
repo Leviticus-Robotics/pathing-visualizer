@@ -27,15 +27,6 @@ export class CubicHermite {
 		this.ddy = derivative(this.dy);
 	}
 
-	static fromDerivatives(start: Point, end: Point, departure: Point, arrival: Point) {
-		return new CubicHermite([
-			start,
-			{ x: start.x + departure.x / 3, y: start.y + departure.y / 3 },
-			{ x: end.x - arrival.x / 3, y: end.y - arrival.y / 3 },
-			end
-		]);
-	}
-
 	position(t: number): Point {
 		if (t === 0) return this.controls[0];
 		if (t === 1) return this.controls[3];

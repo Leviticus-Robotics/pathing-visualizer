@@ -1,8 +1,8 @@
 import { signedTurn } from '../angles';
 import { assemble, legDuration, makeStraightContinuation } from '../planner';
-import type { Leg, Point, Pose, Route, Setup } from '../types';
+import type { Leg, Point, Pose, Robot, Route, Setup } from '../types';
 import { MinPriorityQueue } from './min-priority-queue';
-import { edgePickup, makePickupSpline } from './pickup-leg';
+import { edgePickup, makePickupSpline, pickupControls, type PickupControls } from './pickup-leg';
 import type { SplineSettings } from './settings';
 
 type Arrival = { leg: Leg; previous: Arrival | null; time: number };
@@ -13,16 +13,22 @@ type PickupState = {
 	straightFinish: Leg | null;
 	settled: boolean;
 };
+type CandidateStep =
+	| { kind: 'estimate' }
+	| { kind: 'midpoint'; controls: PickupControls }
+	| { kind: 'verified'; leg: Leg };
+
 type Candidate = {
 	from: PickupState;
 	to: PickupState;
 	previous: Arrival | null;
-	leg: Leg | null;
-	time: number;
+	step: CandidateStep;
+	cost: number;
 	priority: number;
 };
 
 const TIME_EPSILON = 1e-7;
+const ESTIMATE: CandidateStep = { kind: 'estimate' };
 
 function pickupState(pose: Pose, collected: number): PickupState {
 	return { pose, collected, remainingTime: Infinity, straightFinish: null, settled: false };
@@ -30,6 +36,15 @@ function pickupState(pose: Pose, collected: number): PickupState {
 
 function distance(a: Point, b: Point) {
 	return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function midpointTimeBound([a, b, c, d]: PickupControls, robot: Robot) {
+	// Chords through an intermediate point and the two wrapped turns both bound the true motion below.
+	const midpoint = { x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8, y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8 };
+	const heading = Math.atan2((c.y - b.y) + (d.y - a.y), (c.x - b.x) + (d.x - a.x));
+	const travel = distance(a, midpoint) + distance(midpoint, d);
+	const turn = Math.abs(signedTurn(a.heading, heading)) + Math.abs(signedTurn(heading, d.heading));
+	return travel / robot.speed + turn / robot.turnSpeed - TIME_EPSILON;
 }
 
 export class SplinePlanner {
@@ -102,46 +117,50 @@ export class SplinePlanner {
 		}
 
 		const queue = new MinPriorityQueue<Candidate>();
-		function queueArrival(from: PickupState, to: PickupState, previous: Arrival | null, leg: Leg | null, cost: number) {
+		function queueArrival(from: PickupState, to: PickupState, previous: Arrival | null, step: CandidateStep, cost: number) {
 			if (to.settled) return;
-			const time = (previous?.time ?? 0) + cost;
-			queue.push({ from, to, previous, leg, time, priority: time + to.remainingTime });
+			queue.push({ from, to, previous, step, cost, priority: (previous?.time ?? 0) + cost + to.remainingTime });
 		}
 
 		function queueSplines(from: PickupState, previous: Arrival | null) {
-			eachSpline(from, (to, bound) => queueArrival(from, to, previous, null, bound));
+			eachSpline(from, (to, bound) => queueArrival(from, to, previous, ESTIMATE, bound));
 		}
 
-		for (const { to, leg } of prefixes) queueArrival(start, to, null, leg, legDuration(leg));
+		for (const { to, leg } of prefixes) queueArrival(start, to, null, { kind: 'verified', leg }, legDuration(leg));
 		queueSplines(start, null);
 
 		for (let candidate = queue.pop(); candidate; candidate = queue.pop()) {
-			const { from, to, previous, leg } = candidate;
+			const { from, to, previous, step, cost } = candidate;
 			if (to.settled) continue;
 
-			if (!leg) {
-				const block = balls.slice(from.collected, to.collected);
-				let best: Leg | null = null;
+			if (step.kind === 'estimate') {
 				for (const [departure, arrival] of widths) {
-					const trial = makePickupSpline(
-						from.pose, to.pose, departure * departureScale, arrival * arrivalScale, block, from.collected, robot
-					);
-					if (trial && (!best || legDuration(trial) < legDuration(best))) best = trial;
+					const controls = pickupControls(from.pose, to.pose, departure * departureScale, arrival * arrivalScale);
+					if (controls) {
+						const bound = Math.max(cost, midpointTimeBound(controls, robot));
+						queueArrival(from, to, previous, { kind: 'midpoint', controls }, bound);
+					}
 				}
+				continue;
+			}
+
+			if (step.kind === 'midpoint') {
+				const block = balls.slice(from.collected, to.collected);
+				const leg = makePickupSpline(step.controls, block, from.collected, robot);
 				// Validation raises the edge cost. Requeue it before accepting the arrival.
-				if (best) queueArrival(from, to, previous, best, legDuration(best));
+				if (leg) queueArrival(from, to, previous, { kind: 'verified', leg }, legDuration(leg));
 				continue;
 			}
 
 			to.settled = true;
-			const arrival: Arrival = { leg, previous, time: candidate.time };
+			const arrival: Arrival = { leg: step.leg, previous, time: (previous?.time ?? 0) + cost };
 			if (to.collected === balls.length) {
 				const legs: Leg[] = [];
 				for (let entry: Arrival | null = arrival; entry; entry = entry.previous) legs.push(entry.leg);
 				return assemble(legs.reverse());
 			}
 
-			if (to.straightFinish) queueArrival(to, straightGoal, arrival, to.straightFinish, legDuration(to.straightFinish));
+			if (to.straightFinish) queueArrival(to, straightGoal, arrival, { kind: 'verified', leg: to.straightFinish }, legDuration(to.straightFinish));
 			queueSplines(to, arrival);
 		}
 		return null;

@@ -10,18 +10,29 @@ export function edgePickup(ball: Point, heading: number, q: number, intakeOffset
 	return { ...intakeMidpoint(midpoint, -intakeOffset), heading };
 }
 
-export function makePickupSpline(
-	start: Pose, end: Pose, departureScale: number, arrivalScale: number,
-	balls: Point[], firstBall: number, robot: Robot
-): Leg | null {
+export type PickupControls = [Pose, Point, Point, Pose];
+
+export function pickupControls(
+	start: Pose, end: Pose, departureScale: number, arrivalScale: number
+): PickupControls | null {
 	const chord = Math.hypot(end.x - start.x, end.y - start.y);
 	if (chord < CONTACT_EPSILON) return null;
 
-	const curve = CubicHermite.fromDerivatives(
-		start, end,
-		{ x: 3 * chord * departureScale * Math.cos(start.heading), y: 3 * chord * departureScale * Math.sin(start.heading) },
-		{ x: 3 * chord * arrivalScale * Math.cos(end.heading), y: 3 * chord * arrivalScale * Math.sin(end.heading) }
-	);
+	const departure = 3 * chord * departureScale;
+	const arrival = 3 * chord * arrivalScale;
+	return [
+		start,
+		{ x: start.x + departure * Math.cos(start.heading) / 3, y: start.y + departure * Math.sin(start.heading) / 3 },
+		{ x: end.x - arrival * Math.cos(end.heading) / 3, y: end.y - arrival * Math.sin(end.heading) / 3 },
+		end
+	];
+}
+
+export function makePickupSpline(
+	controls: PickupControls, balls: Point[], firstBall: number, robot: Robot
+): Leg | null {
+	const [start, , , end] = controls;
+	const curve = new CubicHermite(controls);
 	// The spline lies inside its control-point bounds and the intake cannot reach beyond its tip distance.
 	if (balls.length > 1) {
 		const [a, b, c, d] = curve.controls;
