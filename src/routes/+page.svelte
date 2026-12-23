@@ -20,6 +20,7 @@
 	];
 	const fieldDisplay = {
 		fieldSize: 144,
+		ballDiameter: 2.8,
 		imageSrc: asset('/fields/biobuzz-dark.webp'),
 		fieldLabel: 'BioBuzz field with movable robot and balls'
 	};

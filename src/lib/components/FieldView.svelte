@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { signedTurn } from '../angles';
+	import { intakeMidpoint } from '../intake-geometry';
 	import { intakePath, routePath } from '../spline/svg-path';
 	import type { FieldPreset, Point, Pose, Proposal, ProposalId, RobotPreset } from '../types';
 
 	type DragTarget = number | 'robot' | 'heading';
 
-	let { fieldSize, imageSrc, fieldLabel, fieldSetup, robot, currentPose, proposals, selected, pickedBalls, showBallLabels, showReplayRobot, showSplineControls, showRobotPath = $bindable(), showIntakePath = $bindable(), showIntakeWaypoints = $bindable(), onMoveBall, onMoveStart, onGrab }: {
+	let { fieldSize, ballDiameter, imageSrc, fieldLabel, fieldSetup, robot, currentPose, proposals, selected, pickedBalls, showBallLabels, showReplayRobot, showSplineControls, showRobotPath = $bindable(), showIntakePath = $bindable(), showIntakeWaypoints = $bindable(), onMoveBall, onMoveStart, onGrab }: {
 		fieldSize: number;
+		ballDiameter: number;
 		imageSrc: string;
 		fieldLabel: string;
 		fieldSetup: FieldPreset;
@@ -31,17 +33,10 @@
 		{ target: number | 'robot'; pointer: number; offset: Point } |
 		{ target: 'heading'; pointer: number; offset: number } | null
 	>(null);
+	const ballRadius = $derived(ballDiameter / 2);
 	const intakeOffset = $derived(robot.length / 2);
 	const visiblePaths = $derived(proposals.filter(({ id }) => id !== 'first' || selected === id));
-	const rotationHandle = $derived.by(() => {
-		const start = fieldSetup.start;
-		const reach = intakeOffset + 15;
-		const dx = reach * Math.cos(start.heading);
-		const dy = reach * Math.sin(start.heading);
-		const ahead = { x: clamp(start.x + dx, 4), y: clamp(start.y + dy, 4) };
-		if (Math.hypot(ahead.x - start.x, ahead.y - start.y) >= 9) return ahead;
-		return { x: clamp(start.x - dx, 4), y: clamp(start.y - dy, 4) };
-	});
+	const rotationHandle = $derived(intakeMidpoint(fieldSetup.start, intakeOffset));
 	const arrowDirections: Record<string, [number, number]> = {
 		ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]
 	};
@@ -51,7 +46,7 @@
 	}
 
 	function moveTarget(target: number | 'robot', x: number, y: number) {
-		const margin = target === 'robot' ? 0 : 3.12;
+		const margin = target === 'robot' ? 0 : ballRadius;
 		const point = {
 			x: Math.round(clamp(x, margin) * 100) / 100,
 			y: Math.round(clamp(y, margin) * 100) / 100
@@ -158,9 +153,9 @@
 							{#if leg.spline}
 								{const [start, departure, arrival, end] = $derived(leg.spline.controls)}
 								<path d={`M${start.x} ${start.y} L${departure.x} ${departure.y} M${arrival.x} ${arrival.y} L${end.x} ${end.y}`}
-									fill="none" stroke="#f9c461" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />
-								<circle cx={departure.x} cy={departure.y} r="1.5" fill="#f9c461" />
-								<circle cx={arrival.x} cy={arrival.y} r="1.5" fill="#f9c461" />
+									class="spline-handle" fill="none" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />
+								<circle class="spline-control" cx={departure.x} cy={departure.y} r="1.125" stroke-width="1.25" vector-effect="non-scaling-stroke" />
+								<circle class="spline-control" cx={arrival.x} cy={arrival.y} r="1.125" stroke-width="1.25" vector-effect="non-scaling-stroke" />
 							{/if}
 						{/each}
 					{/if}
@@ -206,8 +201,6 @@
 				</g>
 			{/if}
 
-			<line x1={fieldSetup.start.x} y1={fieldSetup.start.y} x2={rotationHandle.x} y2={rotationHandle.y}
-				stroke="#79f4d1" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" pointer-events="none" />
 			<g class="heading-handle" transform={`translate(${rotationHandle.x} ${rotationHandle.y})`}
 				role="button" tabindex="0" aria-label="Rotate robot start. Use arrow keys or drag."
 				onpointerdown={(event) => startDrag(event, 'heading')} onpointermove={moveDrag}
@@ -225,9 +218,9 @@
 					onpointerup={endDrag} onpointercancel={endDrag} onlostpointercapture={endDrag}
 					onkeydown={(event) => keyboardMove(event, index)}>
 					<circle r="4.08" fill="transparent" />
-					<circle class="ball-disc" r="2.88" fill="#f9c461" stroke="#201709" stroke-width="2" vector-effect="non-scaling-stroke" />
+					<circle class="ball-disc" r={ballRadius} fill="#f9c461" stroke="#201709" stroke-width="2" vector-effect="non-scaling-stroke" />
 					{#if showBallLabels}
-						<text transform="scale(1 -1)" text-anchor="middle" dominant-baseline="central" font-size="3.12" font-weight="800" fill="#241a0b" pointer-events="none">{index + 1}</text>
+						<text transform="scale(1 -1)" text-anchor="middle" dominant-baseline="central" font-size={ballRadius * 1.35} font-weight="800" fill="#241a0b" pointer-events="none">{index + 1}</text>
 					{/if}
 				</g>
 			{/each}
@@ -249,6 +242,8 @@
 	.legend .waypoint-key, .legend .ball-key { width: 8px; height: 8px; border-radius: 50%; }
 	.waypoint-key { background: #b9a3ff; }
 	.ball-key { background: #f9c461; }
+	.spline-handle { stroke: #6dcfff; }
+	.spline-control { fill: none; stroke: #ff626d; }
 	.intake-trace { stroke: #b9a3ff; }
 	.intake-dot { fill: #b9a3ff; }
 	.intake-connector { stroke: #d7caff; opacity: .75; }
