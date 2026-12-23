@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { signedTurn } from '../angles';
-	import { routePath } from '../spline/svg-path';
+	import { intakePath, routePath } from '../spline/svg-path';
 	import type { FieldPreset, Point, Pose, Proposal, ProposalId, RobotPreset } from '../types';
 
 	type DragTarget = number | 'robot' | 'heading';
 
-	let { fieldSize, imageSrc, fieldLabel, fieldSetup, robot, currentPose, proposals, selected, pickedBalls, showBallLabels, showReplayRobot, showSplineControls, onMoveBall, onMoveStart, onGrab }: {
+	let { fieldSize, imageSrc, fieldLabel, fieldSetup, robot, currentPose, proposals, selected, pickedBalls, showBallLabels, showReplayRobot, showSplineControls, showRobotPath = $bindable(), showIntakePath = $bindable(), showIntakeWaypoints = $bindable(), onMoveBall, onMoveStart, onGrab }: {
 		fieldSize: number;
 		imageSrc: string;
 		fieldLabel: string;
@@ -18,6 +18,9 @@
 		showBallLabels: boolean;
 		showReplayRobot: boolean;
 		showSplineControls: boolean;
+		showRobotPath: boolean;
+		showIntakePath: boolean;
+		showIntakeWaypoints: boolean;
 		onMoveBall: (index: number, point: Point) => void;
 		onMoveStart: (pose: Pose) => void;
 		onGrab: () => void;
@@ -28,10 +31,11 @@
 		{ target: number | 'robot'; pointer: number; offset: Point } |
 		{ target: 'heading'; pointer: number; offset: number } | null
 	>(null);
+	const intakeOffset = $derived(robot.length / 2);
 	const visiblePaths = $derived(proposals.filter(({ id }) => id !== 'first' || selected === id));
 	const rotationHandle = $derived.by(() => {
 		const start = fieldSetup.start;
-		const reach = 15;
+		const reach = intakeOffset + 15;
 		const dx = reach * Math.cos(start.heading);
 		const dy = reach * Math.sin(start.heading);
 		const ahead = { x: clamp(start.x + dx, 4), y: clamp(start.y + dy, 4) };
@@ -122,7 +126,13 @@
 <section class="field-panel" aria-label="Interactive field">
 	<div class="field-header">
 		<h1>Field view</h1>
-		<div class="legend"><span><i></i>Intake</span><span><i></i>Ball</span><span class="field-size">{fieldSize} × {fieldSize} in</span></div>
+		<div class="legend">
+			<label><input type="checkbox" bind:checked={showRobotPath} /><i class="center-key" aria-hidden="true"></i>Robot path</label>
+			<label><input type="checkbox" bind:checked={showIntakePath} /><i class="intake-key" aria-hidden="true"></i>Intake path</label>
+			<label><input type="checkbox" bind:checked={showIntakeWaypoints} /><i class="waypoint-key" aria-hidden="true"></i>Intake waypoints</label>
+			<span><i class="ball-key"></i>Ball</span>
+			<span class="field-size">{fieldSize} × {fieldSize} in</span>
+		</div>
 	</div>
 
 	<svg class="field" viewBox={`0 0 ${fieldSize} ${fieldSize}`} role="group" aria-label={fieldLabel}>
@@ -130,13 +140,20 @@
 		<g bind:this={field} transform={`translate(0 ${fieldSize}) scale(1 -1)`}>
 			{#each visiblePaths as { id, route, color } (id)}
 				{#if route}
-					<path
-						d={routePath(route)}
-						fill="none" stroke={color} stroke-width={selected === id ? 3 : 2}
-						stroke-opacity={selected === id ? 1 : 0.66}
-						stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"
-					/>
-					{#if showSplineControls && selected === id}
+					{#if showRobotPath}
+						<path
+							d={routePath(route)}
+							fill="none" stroke={color} stroke-width={selected === id ? 3 : 2}
+							stroke-opacity={selected === id ? 1 : 0.66}
+							stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"
+						/>
+					{/if}
+					{#if showIntakePath}
+						<path d={intakePath(route, intakeOffset)} class="intake-trace"
+							fill="none" stroke-width="2" stroke-opacity={selected === id ? 0.9 : 0.35}
+							stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+					{/if}
+					{#if showRobotPath && showSplineControls && selected === id}
 						{#each route.legs as leg}
 							{#if leg.spline}
 								{const [start, departure, arrival, end] = $derived(leg.spline.controls)}
@@ -149,19 +166,29 @@
 					{/if}
 					{#each route.legs.flatMap((leg) => leg.pickups) as pickup (pickup.ball)}
 						<g transform={`translate(${pickup.x} ${pickup.y}) rotate(${pickup.heading * 180 / Math.PI})`}>
-							<line y1={-robot.width / 2} y2={robot.width / 2}
-								stroke={color} stroke-opacity={selected === id ? 0.75 : 0.33}
-								stroke-width="1.5" vector-effect="non-scaling-stroke" />
-							<circle r=".78" fill={color} />
+							{#if showRobotPath}<circle r=".78" fill={color} />{/if}
+							{#if showIntakeWaypoints}
+								{@render intakeConnector()}
+								<line class="intake-trace" x1={intakeOffset} x2={intakeOffset} y1={-robot.width / 2} y2={robot.width / 2}
+									stroke-opacity={selected === id ? 0.75 : 0.33} stroke-width="1.5" vector-effect="non-scaling-stroke" />
+								<circle class="intake-dot" cx={intakeOffset} r=".72" />
+							{/if}
 						</g>
 					{/each}
 				{/if}
 			{/each}
 
+			{#snippet intakeConnector()}
+				<line class="intake-connector" x1="0" y1="0" x2={intakeOffset} y2="0"
+					stroke-width="1.5" stroke-dasharray="1 4" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+			{/snippet}
+
 			{#snippet robotBody()}
-				<rect class="chassis" x={-robot.length} y={-robot.width / 2} width={robot.length} height={robot.width} rx={Math.min(1.44, robot.length / 4, robot.width / 4)} fill="#151c2a" stroke="#f5f7ff" stroke-width="1.6" vector-effect="non-scaling-stroke" />
-				<path d={`M${-robot.length * 0.62} ${-robot.width * 0.16}L${-robot.length * 0.29} 0L${-robot.length * 0.62} ${robot.width * 0.16}`} fill="none" stroke="#f5f7ff" stroke-width="1.5" vector-effect="non-scaling-stroke" />
-				<line y1={-robot.width / 2} y2={robot.width / 2} stroke="#57edc2" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+				<rect class="chassis" x={-intakeOffset} y={-robot.width / 2} width={robot.length} height={robot.width} rx={Math.min(1.44, robot.length / 4, robot.width / 4)} fill="#151c2a" stroke="#f5f7ff" stroke-width="1.6" vector-effect="non-scaling-stroke" />
+				{@render intakeConnector()}
+				<path d={`M${-robot.length * 0.12} ${-robot.width * 0.16}L${robot.length * 0.21} 0L${-robot.length * 0.12} ${robot.width * 0.16}`} fill="none" stroke="#f5f7ff" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+				<circle r=".85" fill="#57edc2" />
+				<line class="intake-trace" x1={intakeOffset} x2={intakeOffset} y1={-robot.width / 2} y2={robot.width / 2} stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke" />
 			{/snippet}
 
 			<g class="robot-drag" transform={transform(fieldSetup.start)} opacity={showReplayRobot ? 0.56 : 1}
@@ -169,7 +196,7 @@
 				onpointerdown={(event) => startDrag(event, 'robot')} onpointermove={moveDrag}
 				onpointerup={endDrag} onpointercancel={endDrag} onlostpointercapture={endDrag}
 				onkeydown={(event) => keyboardMove(event, 'robot')}>
-				<rect x={-Math.max(robot.length, 7)} y={-Math.max(robot.width / 2, 4)} width={Math.max(robot.length, 7) + 2} height={Math.max(robot.width, 8)} fill="transparent" />
+				<rect x={-Math.max(intakeOffset, 3.5) - 1} y={-Math.max(robot.width / 2, 4)} width={Math.max(robot.length, 7) + 2} height={Math.max(robot.width, 8)} fill="transparent" />
 				{@render robotBody()}
 			</g>
 
@@ -211,11 +238,20 @@
 
 <style>
 	.field-panel { min-width: 0; background: #151a22; border-right: 1px solid #303a49; }
-	.field-header { display: flex; align-items: center; justify-content: space-between; padding: 13px 16px; border-bottom: 1px solid #303a49; }
-	.legend { display: flex; gap: 14px; font-size: 12px; color: #c0c8d6; }
-	.legend span { display: flex; align-items: center; gap: 6px; }
-	.legend i { display: block; width: 13px; height: 3px; background: #57edc2; border-radius: 3px; }
-	.legend span:nth-child(2) i { width: 8px; height: 8px; background: #f9c461; border-radius: 50%; }
+	.field-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 13px 16px; border-bottom: 1px solid #303a49; }
+	.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; color: #c0c8d6; }
+	.legend span, .legend label { display: flex; align-items: center; gap: 5px; }
+	.legend label { white-space: nowrap; cursor: pointer; }
+	.legend input { margin: 0; accent-color: #68e8c1; }
+	.legend i { display: block; width: 13px; height: 3px; border-radius: 3px; }
+	.center-key { background: #57edc2; }
+	.intake-key { background: #b9a3ff; }
+	.legend .waypoint-key, .legend .ball-key { width: 8px; height: 8px; border-radius: 50%; }
+	.waypoint-key { background: #b9a3ff; }
+	.ball-key { background: #f9c461; }
+	.intake-trace { stroke: #b9a3ff; }
+	.intake-dot { fill: #b9a3ff; }
+	.intake-connector { stroke: #d7caff; opacity: .75; }
 	.field { display: block; width: min(100%, 630px); height: auto; margin: 0 auto; background: #282828; }
 	.field-footer { border-top: 1px solid #303a49; padding: 10px 16px; color: #a8b3c5; font-size: 12px; }
 	.ball, .robot-drag, .heading-handle { cursor: grab; touch-action: none; outline: none; }
@@ -224,10 +260,6 @@
 	.robot-drag:focus-visible .chassis, .robot-drag:hover .chassis,
 	.heading-handle:focus-visible .handle-disc, .heading-handle:hover .handle-disc { stroke: white; }
 	.field-size { white-space: nowrap; }
-	@media (max-width: 720px) {
-		.field-header { flex-wrap: wrap; gap: 5px; }
-		.legend { gap: 7px; }
-	}
 	.ball:focus-visible .ball-disc, .ball:hover .ball-disc { stroke: #fff3d4; }
 	.field-header h1 { margin: 0; font-size: 15px; font-weight: 750; }
 	@media (max-width: 950px) { .field-panel { border-right: 0; } }

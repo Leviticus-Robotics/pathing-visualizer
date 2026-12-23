@@ -65,7 +65,14 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 		const orderedBalls = shortestFour ? shortestFour.balls.map((index) => fieldSetup.balls[index]) : fieldSetup.balls;
 		const setup = {
 			balls: orderedBalls.map((ball) => ({ ...ball })),
-			robot: { start: { ...fieldSetup.start }, halfWidth: robot.width / 2, speed: robot.speed, turnSpeed: robot.turnSpeed, lateralAcceleration: robot.lateralAcceleration }
+			robot: {
+				start: { ...fieldSetup.start },
+				intakeOffset: robot.length / 2,
+				halfWidth: robot.width / 2 - robot.intakeSafety,
+				speed: robot.speed,
+				turnSpeed: robot.turnSpeed,
+				lateralAcceleration: robot.lateralAcceleration
+			}
 		};
 		if (mode === 'spline') {
 			route = null;

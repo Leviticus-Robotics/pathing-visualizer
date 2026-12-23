@@ -1,11 +1,11 @@
-import { signedTurn } from './planner';
+import { signedTurn } from './angles';
 import type { Point, Pose } from './types';
 
 type Range = { low: number; high: number; lowEdge: boolean; highEdge: boolean };
 const EPSILON = 1e-12;
 const TAU = 2 * Math.PI;
 
-export function createHeadingRanges(start: Pose, halfWidth: number) {
+export function createHeadingRanges(start: Pose, halfWidth: number, intakeOffset: number) {
 	let ranges: Range[] = [{ low: -Math.PI, high: Math.PI, lowEdge: false, highEdge: false }];
 
 	// Work in signed turns from the incoming heading, keeping copies that can
@@ -36,10 +36,16 @@ export function createHeadingRanges(start: Pose, halfWidth: number) {
 		const x = ball.x - start.x;
 		const y = ball.y - start.y;
 		const distance = Math.hypot(x, y);
+		if (distance + EPSILON < intakeOffset) {
+			ranges = [];
+			return false;
+		}
 		if (distance > EPSILON) {
-			const edge = distance >= halfWidth;
-			const radius = edge ? Math.asin(halfWidth / distance) : Math.PI / 2;
-			intersect(Math.atan2(y, x), radius, edge);
+			// Both the lateral intake reach and the forward offset constrain the heading.
+			const lateralLimit = Math.asin(Math.min(1, halfWidth / distance));
+			const forwardLimit = Math.acos(Math.min(1, intakeOffset / distance));
+			intersect(Math.atan2(y, x), Math.min(lateralLimit, forwardLimit),
+				intakeOffset > 0 || distance >= halfWidth);
 		}
 
 		if (previous && (previous.x !== ball.x || previous.y !== ball.y)) {

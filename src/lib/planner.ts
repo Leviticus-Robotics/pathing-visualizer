@@ -1,4 +1,5 @@
 import { signedTurn } from './angles';
+import { createHeadingRanges } from './heading-ranges';
 import { splinePoseAt } from './spline/traversal';
 import type { Leg, Pickup, Point, Pose, Robot, Route } from './types';
 
@@ -6,29 +7,6 @@ export const INCHES_PER_FOOT = 12;
 const EPSILON = 1e-8;
 
 export { signedTurn } from './angles';
-
-function boundaryAngles(a: number, b: number, level: number): number[] {
-	const radius = Math.hypot(a, b);
-	if (radius < EPSILON || Math.abs(level) > radius + EPSILON) return [];
-	const offset = Math.acos(Math.max(-1, Math.min(1, level / radius)));
-	const center = Math.atan2(b, a);
-	return [signedTurn(0, center - offset), signedTurn(0, center + offset)];
-}
-
-function headingBreakpoints(start: Pose, balls: Point[], halfWidth: number) {
-	const angles = [-Math.PI, Math.PI, signedTurn(0, start.heading)];
-	for (let index = 0; index < balls.length; index++) {
-		const x = balls[index].x - start.x;
-		const y = balls[index].y - start.y;
-		angles.push(...boundaryAngles(x, y, 0));
-		angles.push(...boundaryAngles(y, -x, halfWidth), ...boundaryAngles(y, -x, -halfWidth));
-		if (index > 0) {
-			const previous = balls[index - 1];
-			angles.push(...boundaryAngles(balls[index].x - previous.x, balls[index].y - previous.y, 0));
-		}
-	}
-	return [...new Set(angles)].sort((a, b) => a - b);
-}
 
 export function makeLeg(start: Pose, balls: Point[], firstBall: number, heading: number, robot: Robot): Leg | null {
 	const forwardX = Math.cos(heading);
@@ -38,7 +16,7 @@ export function makeLeg(start: Pose, balls: Point[], firstBall: number, heading:
 	for (const [index, ball] of balls.entries()) {
 		const x = ball.x - start.x;
 		const y = ball.y - start.y;
-		const forward = x * forwardX + y * forwardY;
+		const forward = x * forwardX + y * forwardY - robot.intakeOffset;
 		const lateral = y * forwardX - x * forwardY;
 		if (forward < distance - EPSILON || Math.abs(lateral) > robot.halfWidth + EPSILON) {
 			return null;
@@ -66,20 +44,16 @@ export function makeStraightContinuation(start: Pose, balls: Point[], firstBall:
 	return makeLeg(start, balls, firstBall, start.heading, robot);
 }
 
-function bestLeg(start: Pose, balls: Point[], firstBall: number, robot: Robot): Leg | null {
-	let best: Leg | null = null;
-	for (const heading of headingBreakpoints(start, balls, robot.halfWidth)) {
-		const leg = makeLeg(start, balls, firstBall, heading, robot);
-		if (leg && (!best || leg.driveTime + leg.turnTime < best.driveTime + best.turnTime)) {
-			best = leg;
-		}
+export function fastestPickupTime(start: Pose, ball: Point, robot: Robot): number {
+	const ranges = createHeadingRanges(start, robot.halfWidth, robot.intakeOffset);
+	if (!ranges.add(ball)) return Infinity;
+
+	let best = Infinity;
+	for (const heading of ranges.candidates()) {
+		const leg = makeLeg(start, [ball], 0, heading, robot);
+		if (leg) best = Math.min(best, legDuration(leg));
 	}
 	return best;
-}
-
-export function fastestPickupTime(start: Pose, ball: Point, robot: Robot): number {
-	const leg = bestLeg(start, [ball], 0, robot);
-	return leg ? leg.driveTime + leg.turnTime : Infinity;
 }
 
 export function legDuration(leg: Leg) {

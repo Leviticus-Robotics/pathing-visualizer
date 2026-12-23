@@ -23,7 +23,7 @@ export type Route = {
 	total: number;
 };
 
-export type Robot = { start: Pose; halfWidth: number; speed: number; turnSpeed: number; lateralAcceleration: number };
+export type Robot = { start: Pose; intakeOffset: number; halfWidth: number; speed: number; turnSpeed: number; lateralAcceleration: number };
 export type Setup = { balls: Point[]; robot: Robot };
 export type PickupMode = 'ordered' | 'shortest-four';
 export type PlannerMode = 'spline' | 'beam';
@@ -42,6 +42,7 @@ export type RobotPreset = Pick<Robot, 'speed' | 'turnSpeed' | 'lateralAccelerati
 	name: string;
 	length: number;
 	width: number;
+	intakeSafety: number;
 };
 export type PresetKind = 'field' | 'robot';
 export type SavedPresets = {

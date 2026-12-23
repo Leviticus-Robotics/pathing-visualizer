@@ -37,7 +37,7 @@ export function planSegmentation({ balls, robot }: Setup, beamWidth: number): Ro
 		const layer = arrivals[i];
 		if (layer.size > beamWidth) prune(layer);
 		for (const arrival of layer.values()) {
-			const ranges = createHeadingRanges(arrival.pose, robot.halfWidth);
+			const ranges = createHeadingRanges(arrival.pose, robot.halfWidth, robot.intakeOffset);
 			for (let j = i; j < balls.length; j++) {
 				const ball = balls[j];
 				if (!ranges.add(ball, j === i ? undefined : balls[j - 1])) break;
@@ -45,7 +45,8 @@ export function planSegmentation({ balls, robot }: Setup, beamWidth: number): Ro
 					const heading = signedTurn(0, candidate);
 					const forwardX = Math.cos(heading);
 					const forwardY = Math.sin(heading);
-					const distance = Math.max(0, (ball.x - arrival.pose.x) * forwardX + (ball.y - arrival.pose.y) * forwardY);
+					const projection = (ball.x - arrival.pose.x) * forwardX + (ball.y - arrival.pose.y) * forwardY;
+					const distance = Math.max(0, projection - robot.intakeOffset);
 					const pose: Pose = {
 						x: arrival.pose.x + distance * forwardX,
 						y: arrival.pose.y + distance * forwardY,

@@ -36,17 +36,24 @@ export function rootsOnUnitInterval(coefficients: Polynomial): number[] {
 	while (p.length > 1 && Math.abs(p[p.length - 1]) < 1e-14) p.pop();
 	if (p.length < 2) return [];
 
-	const boundaries = sortedUnique([0, ...rootsOnUnitInterval(derivative(p)), 1]);
+	return rootsBetweenBoundaries((t) => evaluate(p, t), rootsOnUnitInterval(derivative(p)), 1e-11);
+}
+
+export function rootsBetweenBoundaries(
+	evaluateAt: (t: number) => number, interior: number[], tolerance: number
+): number[] {
+	const boundaries = sortedUnique([0, ...interior, 1]);
+	const values = boundaries.map(evaluateAt);
 	const roots: number[] = [];
-	for (const t of boundaries) if (Math.abs(evaluate(p, t)) < 1e-11) roots.push(t);
-	for (let i = 1; i < boundaries.length; i++) {
+	for (const [i, t] of boundaries.entries()) {
+		if (Math.abs(values[i]) < tolerance) roots.push(t);
+		if (i === 0 || Math.sign(values[i - 1]) * Math.sign(values[i]) >= 0) continue;
 		let low = boundaries[i - 1];
-		let high = boundaries[i];
-		const sign = Math.sign(evaluate(p, low));
-		if (sign * Math.sign(evaluate(p, high)) >= 0) continue;
+		let high = t;
+		const sign = Math.sign(values[i - 1]);
 		for (let step = 0; step < 40; step++) {
 			const middle = (low + high) / 2;
-			if (evaluate(p, middle) * sign > 0) low = middle;
+			if (evaluateAt(middle) * sign > 0) low = middle;
 			else high = middle;
 		}
 		roots.push((low + high) / 2);

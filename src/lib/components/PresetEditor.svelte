@@ -70,10 +70,10 @@
 					<label>Field name<input required maxlength={limits.nameLength} placeholder="New field" value={field.name}
 						oninput={(event) => onFieldName(event.currentTarget.value)} /></label>
 					<fieldset>
-						<legend>Robot start (in)</legend>
-						<label>X<input type="number" min="0" max={fieldSize} step="any" required value={field.start.x}
+						<legend>Robot center (in)</legend>
+						<label>X<input type="number" min={Math.min(0, field.start.x)} max={Math.max(fieldSize, field.start.x)} step="any" required value={field.start.x}
 							oninput={(event) => numericInput(event, (x) => onField({ ...field, start: { ...field.start, x } }))} /></label>
-						<label>Y<input type="number" min="0" max={fieldSize} step="any" required value={field.start.y}
+						<label>Y<input type="number" min={Math.min(0, field.start.y)} max={Math.max(fieldSize, field.start.y)} step="any" required value={field.start.y}
 							oninput={(event) => numericInput(event, (y) => onField({ ...field, start: { ...field.start, y } }))} /></label>
 						<label>Heading (°)<input type="number" step="any" required value={degrees}
 							oninput={(event) => numericInput(event, (angle) => onField({ ...field, start: { ...field.start, heading: angle * Math.PI / 180 } }))} /></label>
@@ -101,9 +101,13 @@
 						<legend>Dimensions (in)</legend>
 						<label>Length<input type="number" min={limits.minRobotDimension} max={fieldSize} step="any" required value={robot.length}
 							oninput={(event) => numericInput(event, (length) => onRobot({ ...robot, length }))} /></label>
-						<label>Width<input type="number" min={limits.minRobotDimension} max={fieldSize} step="any" required value={robot.width}
+						<label>Width<input type="number" min={Math.max(limits.minRobotDimension, 2 * robot.intakeSafety)} max={fieldSize} step="any" required value={robot.width}
 							oninput={(event) => numericInput(event, (width) => onRobot({ ...robot, width }))} /></label>
 					</fieldset>
+					<label>Intake safety (in per side)
+						<input type="number" min="0" max={robot.width / 2} step="any" required value={robot.intakeSafety}
+							oninput={(event) => numericInput(event, (intakeSafety) => onRobot({ ...robot, intakeSafety }))} />
+					</label>
 					<fieldset class="speeds">
 						<legend>Motion limits</legend>
 						<label>Drive speed (in/s)<input type="number" min="0" step="any" required value={robot.speed}

@@ -18,7 +18,7 @@ export class SplinePlanner {
 		);
 		const tips = [-robot.halfWidth, robot.halfWidth];
 		const poses = balls.map((ball) => headings.flatMap((heading) =>
-			tips.map((tip) => edgePickup(ball, heading, tip))
+			tips.map((tip) => edgePickup(ball, heading, tip, robot.intakeOffset))
 		));
 		const widths = tryOtherLengths
 			? [[1, 1], [0.65, 0.65], [1.4, 1.4], [0.65, 1.4], [1.4, 0.65]]

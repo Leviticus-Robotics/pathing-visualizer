@@ -32,6 +32,9 @@
 	const { replay } = workspace;
 	let editorKind = $state<PresetKind | 'spline'>('field');
 	let showSplineControls = $state(false);
+	let showRobotPath = $state(true);
+	let showIntakePath = $state(false);
+	let showIntakeWaypoints = $state(true);
 
 	function choosePlanner(mode: PlannerMode) {
 		if (mode === 'spline') editorKind = 'spline';
@@ -89,6 +92,7 @@
 			<FieldView
 				{...fieldDisplay} fieldSetup={workspace.field} robot={workspace.robot} currentPose={workspace.currentPose}
 				proposals={workspace.proposals} selected={workspace.selected}
+				bind:showRobotPath bind:showIntakePath bind:showIntakeWaypoints
 				onMoveBall={workspace.moveBall} onMoveStart={workspace.moveStart} onGrab={replay.stop}
 				pickedBalls={workspace.shortestFour?.balls} showBallLabels={workspace.pickupMode === 'ordered'} showReplayRobot={replay.elapsed > 0} {showSplineControls}
 			/>

@@ -1,15 +1,13 @@
+import { intakeMidpoint } from '../intake-geometry';
 import type { Leg, Point, Pose, Robot } from '../types';
 import { CubicHermite } from './cubic-hermite';
 import { SplineTraversal } from './traversal';
 
 const CONTACT_EPSILON = 1e-6;
 
-export function edgePickup(ball: Point, heading: number, q: number): Pose {
-	return {
-		x: ball.x + q * Math.sin(heading),
-		y: ball.y - q * Math.cos(heading),
-		heading
-	};
+export function edgePickup(ball: Point, heading: number, q: number, intakeOffset: number): Pose {
+	const midpoint = { x: ball.x + q * Math.sin(heading), y: ball.y - q * Math.cos(heading), heading };
+	return { ...intakeMidpoint(midpoint, -intakeOffset), heading };
 }
 
 export function makePickupSpline(
@@ -28,10 +26,11 @@ export function makePickupSpline(
 
 	const contacts: number[] = [];
 	for (const [index, ball] of balls.entries()) {
-		const firstContact = curve.contactParameters(ball).find((t) => {
+		const firstContact = curve.contactParameters(ball, robot.intakeOffset).find((t) => {
 			const pose = curve.pose(t);
-			const x = ball.x - pose.x;
-			const y = ball.y - pose.y;
+			const intake = intakeMidpoint(pose, robot.intakeOffset);
+			const x = ball.x - intake.x;
+			const y = ball.y - intake.y;
 			return Math.abs(x * Math.cos(pose.heading) + y * Math.sin(pose.heading)) <= CONTACT_EPSILON &&
 				Math.hypot(x, y) <= robot.halfWidth + CONTACT_EPSILON;
 		});

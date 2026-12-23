@@ -1,5 +1,5 @@
 import type { BezierControls, Point, Pose } from '../types';
-import { derivative, evaluate, product, rootsOnUnitInterval, sortedUnique, sum } from './polynomial';
+import { derivative, evaluate, product, rootsBetweenBoundaries, rootsOnUnitInterval, sortedUnique, sum } from './polynomial';
 
 function coefficients(a: number, b: number, c: number, d: number) {
 	return [a, 3 * (b - a), 3 * (a - 2 * b + c), d - a + 3 * (b - c)];
@@ -55,10 +55,22 @@ export class CubicHermite {
 		return { ...this.position(t), heading: Math.atan2(tangent.y, tangent.x) };
 	}
 
-	contactParameters(ball: Point): number[] {
+	contactParameters(ball: Point, intakeOffset: number): number[] {
 		const x = [-this.x[0] + ball.x, ...this.x.slice(1).map((value) => -value)];
 		const y = [-this.y[0] + ball.y, ...this.y.slice(1).map((value) => -value)];
-		return rootsOnUnitInterval(sum(product(x, this.dx), product(y, this.dy)));
+		const projection = sum(product(x, this.dx), product(y, this.dy));
+		const speedSquared = sum(product(this.dx, this.dx), product(this.dy, this.dy));
+
+		// The ball touches the intake line when its forward projection is the intake offset.
+		// Isolate extrema of projection / speed to bracket roots of the unsquared contact equation.
+		const twiceDerivative = derivative(projection).map((coefficient) => 2 * coefficient);
+		const extrema = sum(product(twiceDerivative, speedSquared), product(projection, derivative(speedSquared)), -1);
+		return rootsBetweenBoundaries((t) => {
+			const point = this.position(t);
+			const tangent = this.tangent(t);
+			return ((ball.x - point.x) * tangent.x + (ball.y - point.y) * tangent.y) /
+				Math.hypot(tangent.x, tangent.y) - intakeOffset;
+		}, rootsOnUnitInterval(extrema), 1e-8);
 	}
 
 	isRegular(): boolean {

@@ -1,11 +1,14 @@
+import { intakeMidpoint } from './intake-geometry';
 import { INCHES_PER_FOOT } from './planner';
 import { defaultRobot } from './robot-defaults';
 import type { FieldPreset, RobotPreset, SavedPresets } from './types';
 
+const defaultIntakeStart = { x: 20.4, y: 25.2, heading: 0.31 };
+
 export const defaultField: FieldPreset = {
 	id: 'five-ball-example',
 	name: 'Five-ball example',
-	start: { x: 20.4, y: 25.2, heading: 0.31 },
+	start: { ...defaultIntakeStart, ...intakeMidpoint(defaultIntakeStart, -defaultRobot.length / 2) },
 	balls: [
 		{ x: 46.6, y: 14 },
 		{ x: 53, y: 10.9 },
@@ -30,7 +33,7 @@ function refreshDefaultRobot(robot: RobotPreset): RobotPreset {
 	if (robot.id === defaultRobot.id && robot.name === defaultRobot.name &&
 		robot.length === previousDefault.length && robot.width === previousDefault.width &&
 		robot.speed === previousDefault.speed && robot.turnSpeed === previousDefault.turnSpeed &&
-		robot.lateralAcceleration === previousDefault.lateralAcceleration) {
+		robot.lateralAcceleration === previousDefault.lateralAcceleration && robot.intakeSafety === defaultRobot.intakeSafety) {
 		return { ...defaultRobot };
 	}
 	return robot;
@@ -53,7 +56,8 @@ function refreshDefaultField(saved: SavedPresets): SavedPresets {
 	return { ...saved, fields, fieldId: saved.fieldId === unmodified?.id ? defaultField.id : saved.fieldId };
 }
 
-const storageKey = 'biobuzz-pathing-presets-v2';
+const storageKey = 'biobuzz-pathing-presets-v3';
+const intakeStartStorageKey = 'biobuzz-pathing-presets-v2';
 const legacyStorageKey = 'biobuzz-pathing-presets-v1';
 
 function positiveOrDefault(value: number | undefined, fallback: number) {
@@ -61,7 +65,8 @@ function positiveOrDefault(value: number | undefined, fallback: number) {
 }
 
 function readStoredPresets(key: string): SavedPresets | null {
-	type StoredRobot = Omit<RobotPreset, 'speed' | 'turnSpeed' | 'lateralAcceleration'> & Partial<Pick<RobotPreset, 'speed' | 'turnSpeed' | 'lateralAcceleration'>>;
+	type OptionalRobotSettings = 'speed' | 'turnSpeed' | 'lateralAcceleration' | 'intakeSafety';
+	type StoredRobot = Omit<RobotPreset, OptionalRobotSettings> & Partial<Pick<RobotPreset, OptionalRobotSettings>>;
 	const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as
 		(Omit<SavedPresets, 'robots'> & { robots: StoredRobot[] }) | null;
 	if (!Array.isArray(saved?.fields) || !saved.fields.length ||
@@ -73,20 +78,40 @@ function readStoredPresets(key: string): SavedPresets | null {
 			...robot,
 			speed: positiveOrDefault(robot.speed, previousDefault.speed),
 			turnSpeed: positiveOrDefault(robot.turnSpeed, previousDefault.turnSpeed),
+			intakeSafety: Math.min(robot.width / 2, positiveOrDefault(robot.intakeSafety, defaultRobot.intakeSafety)),
 			lateralAcceleration: positiveOrDefault(robot.lateralAcceleration, previousDefault.lateralAcceleration)
 		}))
 	};
 }
 
+function migrateIntakeStarts(saved: SavedPresets): SavedPresets {
+	// Fields and robots are independent, so use the previously selected robot for the offset.
+	const robot = saved.robots.find(({ id }) => id === saved.robotId) ?? saved.robots[0];
+	const refreshed = refreshDefaultField(saved);
+	const migrated: SavedPresets = {
+		...refreshed,
+		fields: refreshed.fields.map((field) => saved.fields.includes(field) ? {
+			...field,
+			start: { ...field.start, ...intakeMidpoint(field.start, -robot.length / 2) }
+		} : field),
+		robots: saved.robots.map(refreshDefaultRobot)
+	};
+	writePresets(migrated);
+	return migrated;
+}
+
 export function readPresets(): SavedPresets | null {
 	try {
 		const saved = readStoredPresets(storageKey);
-		if (saved) return refreshDefaultField({ ...saved, robots: saved.robots.map(refreshDefaultRobot) });
+		if (saved) return saved;
+
+		const intakeStarts = readStoredPresets(intakeStartStorageKey);
+		if (intakeStarts) return migrateIntakeStarts(intakeStarts);
 
 		const legacy = readStoredPresets(legacyStorageKey);
 		if (!legacy) return null;
 		const toInches = (feet: number) => Number((feet * INCHES_PER_FOOT).toPrecision(15));
-		const migrated = refreshDefaultField({
+		return migrateIntakeStarts({
 			...legacy,
 			fields: legacy.fields.map((field) => ({
 				...field,
@@ -94,11 +119,10 @@ export function readPresets(): SavedPresets | null {
 				balls: field.balls.map(({ x, y }) => ({ x: toInches(x), y: toInches(y) }))
 			})),
 			robots: legacy.robots.map((robot) => ({
-				...robot, length: toInches(robot.length), width: toInches(robot.width)
-			})).map(refreshDefaultRobot)
+				...robot, length: toInches(robot.length), width: toInches(robot.width),
+				intakeSafety: toInches(robot.intakeSafety)
+			}))
 		});
-		writePresets(migrated);
-		return migrated;
 	} catch {
 		return null;
 	}
