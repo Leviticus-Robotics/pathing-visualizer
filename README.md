@@ -31,4 +31,4 @@ The planner tries a straight continuation and both edge pickups for each sampled
 
 ## GitHub Pages
 
-Pushes to `main` build and publish the static site through GitHub Actions. The workflow uses the Pages base path when building. To preview the same path locally, run `BASE_PATH=/pathing-visualizer pnpm build` and then `pnpm preview`.
+Pushes to `main` build and publish the static site through GitHub Actions. The workflow uses the Pages base path when building. To preview the same path locally, run `BASE_PATH=/pathing-visualizer pnpm build` and then `BASE_PATH=/pathing-visualizer pnpm preview`.
