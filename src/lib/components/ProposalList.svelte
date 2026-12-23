@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { RankedBallOrder } from '../shortest-four';
+	import { splineScore } from '../spline/score';
 	import type { OrderSearch, Proposal, ProposalId, Route } from '../types';
 
 	let { proposals, winner, selected, activeRoute, ballCount, shortestFour, orderSearch, availableOrders, selectedOrderIndex, onOrderSelect, pending, message, planningMs, onSelect }: {
@@ -68,7 +69,9 @@
 			{/if}
 			{#if activeRoute.curvaturePenalty > 0}
 				<span>Smoothness penalty <b>{time(activeRoute.curvaturePenalty)} s</b></span>
-				<span>Planner score <b>{time(activeRoute.total + activeRoute.curvaturePenalty)} s</b></span>
+			{/if}
+			{#if selected === 'spline'}
+				<span>Planner score <b>{time(splineScore(activeRoute))} s</b></span>
 			{/if}
 		{:else if pending || message}
 			<span role="status">{message || 'Evaluating spline headings and pickup order…'}</span>

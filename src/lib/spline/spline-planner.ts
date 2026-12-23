@@ -1,8 +1,9 @@
 import { signedTurn } from '../angles';
-import { assemble, legDuration, makeStraightContinuation } from '../planner';
+import { assemble, makeStraightContinuation } from '../planner';
 import type { Leg, Point, Pose, Robot, Route, Setup } from '../types';
 import { MinPriorityQueue } from './min-priority-queue';
 import { edgePickup, makePickupSpline, pickupControls, type PickupControls } from './pickup-leg';
+import { splineScore } from './score';
 import type { SplineSettings } from './settings';
 
 type Arrival = { leg: Leg; previous: Arrival | null; score: number };
@@ -42,15 +43,16 @@ function midpoint(a: Point, b: Point): Point {
 	return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
-function midpointScoreBound([a, b, c, d]: PickupControls, robot: Robot, timeBound: number) {
-	// Chords through an intermediate point and the two wrapped turns both bound the true motion below.
+function midpointScoreBound([a, b, c, d]: PickupControls, robot: Robot, driveBound: number) {
+	// Chords through an intermediate point give a tighter lower bound on arc length.
 	const middle = { x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8, y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8 };
-	const heading = Math.atan2((c.y - b.y) + (d.y - a.y), (c.x - b.x) + (d.x - a.x));
 	const travel = distance(a, middle) + distance(middle, d);
+	const drive = Math.max(driveBound, travel / robot.speed - TIME_EPSILON);
+	if (robot.curvatureLambda === 0) return drive;
+
+	const heading = Math.atan2((c.y - b.y) + (d.y - a.y), (c.x - b.x) + (d.x - a.x));
 	const leftTurn = Math.abs(signedTurn(a.heading, heading));
 	const rightTurn = Math.abs(signedTurn(heading, d.heading));
-	const time = Math.max(timeBound, travel / robot.speed + (leftTurn + rightTurn) / robot.turnSpeed - TIME_EPSILON);
-	if (robot.curvatureLambda === 0) return time;
 
 	// Split at t = 1/2. The control polygons bound arc length above, so
 	// Cauchy–Schwarz bounds the integral of squared curvature below by turn² / length.
@@ -63,7 +65,7 @@ function midpointScoreBound([a, b, c, d]: PickupControls, robot: Robot, timeBoun
 	const leftLength = distance(a, ab) + distance(ab, leftInner) + halfMiddleEdge;
 	const rightLength = halfMiddleEdge + distance(rightInner, cd) + distance(cd, d);
 	const penalty = leftTurn ** 2 / leftLength + rightTurn ** 2 / rightLength;
-	return time + robot.curvatureLambda * penalty;
+	return drive + robot.curvatureLambda * penalty;
 }
 
 export class SplinePlanner {
@@ -111,8 +113,7 @@ export class SplinePlanner {
 						const lastGap = Math.max(0, distance(balls[lastIntermediate], to.pose) - reach);
 						travel = Math.max(chord, firstGap + diskGaps[lastIntermediate] - diskGaps[first] + lastGap);
 					}
-					const turn = Math.abs(signedTurn(from.pose.heading, to.pose.heading));
-					visit(to, Math.max(0, travel / robot.speed + turn / robot.turnSpeed - TIME_EPSILON));
+					visit(to, Math.max(0, travel / robot.speed - TIME_EPSILON));
 				}
 			}
 		}
@@ -128,7 +129,7 @@ export class SplinePlanner {
 					continue;
 				}
 				state.straightFinish = makeStraightContinuation(state.pose, remaining, count, robot);
-				if (state.straightFinish) state.remainingCost = legDuration(state.straightFinish);
+				if (state.straightFinish) state.remainingCost = splineScore(state.straightFinish);
 				eachSpline(state, (to, bound) => {
 					state.remainingCost = Math.min(state.remainingCost, bound + to.remainingCost);
 				});
@@ -145,7 +146,7 @@ export class SplinePlanner {
 			eachSpline(from, (to, bound) => queueArrival(from, to, previous, ESTIMATE, bound));
 		}
 
-		for (const { to, leg } of prefixes) queueArrival(start, to, null, { kind: 'verified', leg }, legDuration(leg));
+		for (const { to, leg } of prefixes) queueArrival(start, to, null, { kind: 'verified', leg }, splineScore(leg));
 		queueSplines(start, null);
 
 		for (let candidate = queue.pop(); candidate; candidate = queue.pop()) {
@@ -167,10 +168,7 @@ export class SplinePlanner {
 				const block = balls.slice(from.collected, to.collected);
 				const leg = makePickupSpline(step.controls, block, from.collected, robot);
 				// Validation raises the edge cost. Requeue it before accepting the arrival.
-				if (leg) {
-					const score = legDuration(leg) + (leg.curvaturePenalty ?? 0);
-					queueArrival(from, to, previous, { kind: 'verified', leg }, score);
-				}
+				if (leg) queueArrival(from, to, previous, { kind: 'verified', leg }, splineScore(leg));
 				continue;
 			}
 
@@ -182,7 +180,7 @@ export class SplinePlanner {
 				return assemble(legs.reverse());
 			}
 
-			if (to.straightFinish) queueArrival(to, straightGoal, arrival, { kind: 'verified', leg: to.straightFinish }, legDuration(to.straightFinish));
+			if (to.straightFinish) queueArrival(to, straightGoal, arrival, { kind: 'verified', leg: to.straightFinish }, splineScore(to.straightFinish));
 			queueSplines(to, arrival);
 		}
 		return null;
