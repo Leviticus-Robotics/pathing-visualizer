@@ -35,7 +35,6 @@
 	>(null);
 	const ballRadius = $derived(ballDiameter / 2);
 	const intakeOffset = $derived(robot.length / 2);
-	const visiblePaths = $derived(proposals.filter(({ id }) => id !== 'first' || selected === id));
 	const rotationHandle = $derived(intakeMidpoint(fieldSetup.start, intakeOffset));
 	const arrowDirections: Record<string, [number, number]> = {
 		ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]
@@ -133,7 +132,7 @@
 	<svg class="field" viewBox={`0 0 ${fieldSize} ${fieldSize}`} role="group" aria-label={fieldLabel}>
 		<image href={imageSrc} width={fieldSize} height={fieldSize} />
 		<g bind:this={field} transform={`translate(0 ${fieldSize}) scale(1 -1)`}>
-			{#each visiblePaths as { id, route, color } (id)}
+			{#each proposals as { id, route, color } (id)}
 				{#if route}
 					{#if showRobotPath}
 						<path

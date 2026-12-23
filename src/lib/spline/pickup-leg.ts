@@ -78,6 +78,7 @@ export function makePickupSpline(
 		driveTime: finish.distance / robot.speed,
 		turnTime: finish.turnTime,
 		curvatureTime: finish.curvatureTime,
+		curvaturePenalty: traversal.curvaturePenalty,
 		pickups: contacts.map((t, index) => {
 			const sample = traversal.at(t);
 			return { ...curve.pose(t), ball: firstBall + index, distance: sample.distance, elapsed: sample.time, parameter: t };

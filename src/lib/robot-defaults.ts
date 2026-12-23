@@ -8,5 +8,6 @@ export const defaultRobot: RobotPreset = {
 	intakeSafety: 0,
 	speed: 50,
 	turnSpeed: 7,
-	lateralAcceleration: 40
+	lateralAcceleration: 40,
+	curvatureLambda: 0
 };

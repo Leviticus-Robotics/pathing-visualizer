@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { FieldPreset, PickupMode, PlannerMode, RobotPreset } from '../types';
+	import type { FieldPreset, OrderSearch, PickupMode, PlannerMode, RobotPreset } from '../types';
 
 	let {
 		fields, robots, fieldId, robotId, mode, pickupMode, plannerOptions, pickupOptions, showBeamWidth, beamWidth, beamWidthLimits, onBeamWidth,
-		onField, onRobot, onPlanner, onPickupMode, onAddField, onAddRobot, onRun, onStop, running
+		showOrderCount, showSweepWidth, orderCount, onOrderCount, orderSearch, orderSearchOptions, onOrderSearch, onField, onRobot, onPlanner, onPickupMode, onAddField, onAddRobot, onRun, onStop, running
 	}: {
 		fields: FieldPreset[];
 		robots: RobotPreset[];
@@ -17,6 +17,13 @@
 		beamWidthLimits: { min: number; max: number };
 		beamWidth: number;
 		onBeamWidth: (width: number) => void;
+		showOrderCount: boolean;
+		showSweepWidth: boolean;
+		orderCount: number;
+		onOrderCount: (count: number) => void;
+		orderSearch: OrderSearch;
+		orderSearchOptions: readonly { value: OrderSearch; label: string }[];
+		onOrderSearch: (cost: OrderSearch) => void;
 		onField: (id: string) => void;
 		onRobot: (id: string) => void;
 		onPlanner: (mode: PlannerMode) => void;
@@ -38,7 +45,7 @@
 	}
 </script>
 
-<div class="toolbar">
+<div class={["toolbar", { "with-order-cost": showOrderCount }]}>
 	<div class="control">
 		<label for="field-preset">Field</label>
 		<div class="control-row">
@@ -60,11 +67,43 @@
 		</div>
 	</div>
 	<div class="control">
-		<label for="pickup-mode">Pickup order</label>
-		<select id="pickup-mode" value={pickupMode} onchange={(event) => onPickupMode(event.currentTarget.value as PickupMode)}>
-			{#each pickupOptions as { value, label } (value)}<option {value}>{label}</option>{/each}
-		</select>
+		<div class="control-labels">
+			<label for="pickup-mode">Pickup order</label>
+			{#if showOrderCount}<label for="order-count">Top K</label>{/if}
+		</div>
+		<div class="control-row">
+			<select id="pickup-mode" value={pickupMode} onchange={(event) => onPickupMode(event.currentTarget.value as PickupMode)}>
+				{#each pickupOptions as { value, label } (value)}<option {value}>{label}</option>{/each}
+			</select>
+			{#if showOrderCount}
+				<input id="order-count" class="numeric-control" type="number" aria-label="Top K ball orders" title="Top K ball orders" value={orderCount}
+					min="1" step="1" onchange={(event) => {
+						onOrderCount(event.currentTarget.valueAsNumber);
+						event.currentTarget.value = String(orderCount);
+					}} />
+			{/if}
+		</div>
 	</div>
+	{#if showOrderCount}
+		<div class="control">
+			<div class="control-labels">
+				<label for="order-search">Order search</label>
+				{#if showSweepWidth}<label for="sweep-width">Width</label>{/if}
+			</div>
+			<div class="control-row">
+				<select id="order-search" value={orderSearch} onchange={(event) => onOrderSearch(event.currentTarget.value as OrderSearch)}>
+					{#each orderSearchOptions as { value, label } (value)}<option {value}>{label}</option>{/each}
+				</select>
+				{#if showSweepWidth}
+					<input id="sweep-width" class="numeric-control" type="number" aria-label="Sweep beam width" value={beamWidth}
+						min={beamWidthLimits.min} max={beamWidthLimits.max} step="1" onchange={(event) => {
+							onBeamWidth(event.currentTarget.valueAsNumber);
+							event.currentTarget.value = String(beamWidth);
+						}} />
+				{/if}
+			</div>
+		</div>
+	{/if}
 	<div class="control">
 		<label for="planner">Planner</label>
 		<div class="control-row">
@@ -72,7 +111,7 @@
 			{#each plannerOptions as { value, label } (value)}<option {value}>{label}</option>{/each}
 		</select>
 		{#if showBeamWidth}
-			<input class="beam-width" type="number" aria-label="Beam width K" title="Beam width K" value={beamWidth}
+			<input class="numeric-control" type="number" aria-label="Beam width K" title="Beam width K" value={beamWidth}
 				min={beamWidthLimits.min} max={beamWidthLimits.max} step="1" onchange={(event) => {
 					onBeamWidth(event.currentTarget.valueAsNumber);
 					event.currentTarget.value = String(beamWidth);
@@ -88,16 +127,18 @@
 
 <style>
 	.toolbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 14px; margin-bottom: 16px; }
+	.toolbar.with-order-cost { grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
 	.control { display: grid; gap: 5px; min-width: 0; }
 	.control label { color: #c2cbda; font-size: 12px; font-weight: 650; }
+	.control-labels { display: flex; justify-content: space-between; }
 	.control-row { display: flex; min-width: 0; gap: 5px; }
-	select, .beam-width { color: #e7edf7; border: 1px solid #394354; border-radius: 7px; background: #202734; }
+	select, .numeric-control { color: #e7edf7; border: 1px solid #394354; border-radius: 7px; background: #202734; }
 	select { min-width: 0; width: 100%; height: 38px; padding: 0 8px; font-size: 13px; text-overflow: ellipsis; }
 	.run { display: flex; justify-content: center; align-items: center; gap: 5px; min-height: 38px; padding: 0 14px; font-size: 13px; }
-	.beam-width { width: 49px; padding: 0 4px; font-size: 13px; }
+	.numeric-control { width: 49px; padding: 0 4px; font-size: 13px; }
 	.run svg { width: 16px; fill: currentColor; }
-	@media (max-width: 720px) {
-		.toolbar { grid-template-columns: 1fr 1fr; gap: 8px; }
+	@media (max-width: 800px) {
+		.toolbar, .toolbar.with-order-cost { grid-template-columns: 1fr 1fr; gap: 8px; }
 		.run { justify-self: stretch; grid-column: 1 / -1; }
 	}
 </style>

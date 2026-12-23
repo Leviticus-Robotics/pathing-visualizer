@@ -2,13 +2,15 @@ import { replayPose } from './planner';
 import { copyField, defaultField, defaultRobot, readPresets, writePresets } from './presets';
 import { buildProposals } from './proposals';
 import { planSegmentation } from './segmentation';
-import { findShortestFour } from './shortest-four';
+import { rankIntakeSweeps } from './intake-sweep';
+import { rankBallOrders, type RankedBallOrder } from './shortest-four';
+import { planBallOrders, type PlannedOrders } from './plan-ball-orders';
 import { defaultSplineSettings, type SplineSettings } from './spline/settings';
 import type { SplineRequest, SplineResponse } from './spline/worker';
 import { createReplay } from './replay.svelte';
-import type { FieldPreset, PickupMode, PlannerMode, Point, Pose, ProposalId, RobotPreset, Route } from './types';
+import type { FieldPreset, OrderSearch, PickupMode, PlannerMode, Point, Pose, ProposalId, RobotPreset } from './types';
 
-export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
+export function createWorkspace(beamWidthLimits: { min: number; max: number }, defaultOrderCount: number) {
 	let fields = $state<FieldPreset[]>([defaultField]);
 	let robots = $state<RobotPreset[]>([defaultRobot]);
 	let fieldSetup = $state(copyField(defaultField));
@@ -19,21 +21,30 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 	let pickupMode = $state<PickupMode>('shortest-four');
 	let selected = $state<ProposalId>('spline');
 	let beamWidth = $state(8);
+	let orderCount = $state(defaultOrderCount);
+	let orderSearch = $state<OrderSearch>('drive-turn');
+	let sweepOrders = $state.raw<RankedBallOrder[]>([]);
+	let selectedOrderIndex = $state(0);
 	let splineSettings = $state({ ...defaultSplineSettings });
 	let splinePending = $state(false);
 	let splineMessage = $state('');
 	let splineWorker: Worker | undefined;
 	let splineTimer: ReturnType<typeof setTimeout> | undefined;
-	let route = $state.raw<Route | null>(null);
+	let plans = $state.raw<PlannedOrders | null>(null);
 	let planningMs = $state<number | null>(null);
 
-	const shortestFour = $derived(pickupMode === 'shortest-four' ? findShortestFour(fieldSetup.start, fieldSetup.balls) : null);
-	const ballCount = $derived(pickupMode === 'shortest-four' ? shortestFour?.balls.length ?? 0 : fieldSetup.balls.length);
-	const planMessage = $derived(ballCount === 0
-		? 'Add a ball to plan a route.'
-		: splineMessage);
-	const proposals = $derived(buildProposals(route, mode, robot.speed));
-	const winner = $derived(route ? mode : null);
+	const orders = $derived.by(() => {
+		if (pickupMode === 'ordered') return null;
+		return orderSearch === 'intake-sweep'
+			? sweepOrders
+			: rankBallOrders(fieldSetup.start, fieldSetup.balls, robot, orderCount, orderSearch);
+	});
+	const shortestFour = $derived(orders?.[selectedOrderIndex] ?? null);
+	const ballCount = $derived(pickupMode === 'ordered' ? fieldSetup.balls.length : Math.min(fieldSetup.balls.length, 4));
+	const planMessage = $derived(ballCount === 0 ? 'Add a ball to plan a route.' : splineMessage);
+	const route = $derived(plans?.routes[selectedOrderIndex] ?? null);
+	const proposals = $derived(buildProposals(route, mode));
+	const winner = $derived(route && (orders === null || selectedOrderIndex === plans?.bestOrderIndex) ? mode : null);
 	const activeRoute = $derived(proposals.find(({ id }) => id === selected)?.route ?? null);
 	const replay = createReplay(() => activeRoute, () => robot.speed);
 	const currentPose = $derived(replayPose(activeRoute, fieldSetup.start, replay.elapsed));
@@ -60,24 +71,40 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 		cancelSpline();
 		splineMessage = '';
 		planningMs = null;
-		if (ballCount === 0) {
-			route = null;
-			return;
-		}
-		const orderedBalls = shortestFour ? shortestFour.balls.map((index) => fieldSetup.balls[index]) : fieldSetup.balls;
+		plans = null;
+		sweepOrders = [];
+		selectedOrderIndex = 0;
+		if (ballCount === 0) return;
 		const setup = {
-			balls: orderedBalls.map((ball) => ({ ...ball })),
+			balls: fieldSetup.balls.map((ball) => ({ ...ball })),
 			robot: {
 				start: { ...fieldSetup.start },
 				intakeOffset: robot.length / 2,
 				halfWidth: robot.width / 2 - robot.intakeSafety,
 				speed: robot.speed,
 				turnSpeed: robot.turnSpeed,
-				lateralAcceleration: robot.lateralAcceleration
+				lateralAcceleration: robot.lateralAcceleration,
+				curvatureLambda: robot.curvatureLambda
 			}
 		};
+		let sweepMs = 0;
+		if (pickupMode === 'shortest-four' && orderSearch === 'intake-sweep') {
+			const startedAt = performance.now();
+			const ranked = rankIntakeSweeps(setup, beamWidth, orderCount);
+			sweepMs = performance.now() - startedAt;
+			sweepOrders = ranked;
+			if (!ranked.length) {
+				splineMessage = 'The intake sweep found no complete order.';
+				applyPlans({ routes: [], bestOrderIndex: null }, sweepMs);
+				return;
+			}
+			if (mode === 'beam') {
+				applyPlans({ routes: ranked.map(({ route }) => route), bestOrderIndex: 0 }, sweepMs);
+				return;
+			}
+		}
+		const orderIndices = orders?.map(({ balls }) => balls) ?? null;
 		if (mode === 'spline') {
-			route = null;
 			splinePending = true;
 			const settings = { ...splineSettings };
 			splineTimer = setTimeout(() => {
@@ -87,23 +114,32 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 					if (splineWorker !== worker) return;
 					cancelSpline();
 					if ('error' in data) splineMessage = data.error;
-					else {
-						route = data.route;
-						planningMs = data.planningMs;
-					}
+					else applyPlans(data, sweepMs + data.planningMs);
 				};
 				worker.onerror = () => {
 					if (splineWorker !== worker) return;
 					cancelSpline();
 					splineMessage = 'Spline search failed to load.';
 				};
-				worker.postMessage({ setup, settings } satisfies SplineRequest);
+				worker.postMessage({ setup, orders: orderIndices, settings } satisfies SplineRequest);
 			}, delay);
 			return;
 		}
 		const startedAt = performance.now();
-		route = planSegmentation(setup, beamWidth);
-		planningMs = performance.now() - startedAt;
+		const result = planBallOrders(setup, orderIndices, (input) => planSegmentation(input, beamWidth));
+		applyPlans(result, performance.now() - startedAt);
+	}
+
+	function applyPlans(result: PlannedOrders, elapsed: number) {
+		plans = result;
+		selectedOrderIndex = result.bestOrderIndex ?? 0;
+		planningMs = elapsed;
+	}
+
+	function selectOrder(index: number) {
+		if (orders === null || !plans || !Number.isInteger(index) || index < 0 || index >= plans.routes.length) return;
+		selectedOrderIndex = index;
+		selectProposal(mode);
 	}
 
 	function updateSplineSettings(settings: SplineSettings) {
@@ -169,6 +205,18 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 
 	function choosePickupMode(nextMode: PickupMode) {
 		pickupMode = nextMode;
+		run();
+	}
+
+	function chooseOrderSearch(value: OrderSearch) {
+		if (orderSearch === value) return;
+		orderSearch = value;
+		run();
+	}
+
+	function setOrderCount(value: number) {
+		if (!Number.isSafeInteger(value) || value < 1 || value === orderCount) return;
+		orderCount = value;
 		run();
 	}
 
@@ -261,6 +309,10 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 		get pickupMode() { return pickupMode; },
 		get ballCount() { return ballCount; },
 		get shortestFour() { return shortestFour; },
+		get orderCount() { return orderCount; },
+		get orderSearch() { return orderSearch; },
+		get availableOrders() { return orders?.length ?? 0; },
+		get selectedOrderIndex() { return selectedOrderIndex; },
 		get beamWidth() { return beamWidth; },
 		get splineSettings() { return splineSettings; },
 		get splinePending() { return splinePending; },
@@ -271,7 +323,7 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 		get selected() { return selected; },
 		get activeRoute() { return activeRoute; },
 		get currentPose() { return currentPose; },
-		replay, restore, run, dispose, stopSpline, updateSplineSettings, chooseField, chooseRobot, choosePlanner, choosePickupMode, setBeamWidth, selectProposal, saveField, saveRobot, moveStart, moveBall,
+		replay, restore, run, dispose, stopSpline, updateSplineSettings, chooseField, chooseRobot, choosePlanner, choosePickupMode, chooseOrderSearch, setOrderCount, setBeamWidth, selectOrder, selectProposal, saveField, saveRobot, moveStart, moveBall,
 		updateField, updateRobot, newField, newRobot, renameField, renameRobot
 	};
 }

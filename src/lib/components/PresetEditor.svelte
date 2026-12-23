@@ -117,6 +117,10 @@
 						<label>Lateral acceleration (in/s²)<input type="number" min="0" step="any" required value={robot.lateralAcceleration}
 							oninput={(event) => positiveInput(event, (lateralAcceleration) => onRobot({ ...robot, lateralAcceleration }))} /></label>
 					</fieldset>
+					<label>Hermite curvature penalty λ (in·s)
+						<input type="number" min="0" step="any" required value={robot.curvatureLambda}
+							oninput={(event) => numericInput(event, (curvatureLambda) => onRobot({ ...robot, curvatureLambda }))} />
+					</label>
 				{/key}
 			{/if}
 		</div>

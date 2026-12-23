@@ -64,12 +64,14 @@ export function assemble(legs: Leg[]): Route {
 	let driveTime = 0;
 	let turnTime = 0;
 	let curvatureTime = 0;
+	let curvaturePenalty = 0;
 	for (const leg of legs) {
 		driveTime += leg.driveTime;
 		turnTime += leg.turnTime;
 		curvatureTime += leg.curvatureTime ?? 0;
+		curvaturePenalty += leg.curvaturePenalty ?? 0;
 	}
-	return { legs, driveTime, turnTime, curvatureTime, total: driveTime + turnTime + curvatureTime };
+	return { legs, driveTime, turnTime, curvatureTime, curvaturePenalty, total: driveTime + turnTime + curvatureTime };
 }
 
 export function replayPose(route: Route | null, start: Pose, time: number): Pose {

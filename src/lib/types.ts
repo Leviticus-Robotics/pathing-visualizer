@@ -12,6 +12,7 @@ export type Leg = {
 	driveTime: number;
 	turnTime: number;
 	curvatureTime?: number;
+	curvaturePenalty?: number;
 	spline?: SplineLeg;
 };
 
@@ -20,14 +21,16 @@ export type Route = {
 	driveTime: number;
 	turnTime: number;
 	curvatureTime: number;
+	curvaturePenalty: number;
 	total: number;
 };
 
-export type Robot = { start: Pose; intakeOffset: number; halfWidth: number; speed: number; turnSpeed: number; lateralAcceleration: number };
+export type Robot = { start: Pose; intakeOffset: number; halfWidth: number; speed: number; turnSpeed: number; lateralAcceleration: number; curvatureLambda: number };
 export type Setup = { balls: Point[]; robot: Robot };
 export type PickupMode = 'ordered' | 'shortest-four';
+export type OrderSearch = 'drive-turn' | 'distance' | 'intake-sweep';
 export type PlannerMode = 'spline' | 'beam';
-export type ProposalId = PlannerMode | 'first';
+export type ProposalId = PlannerMode;
 export type Proposal = { id: ProposalId; name: string; color: string; route: Route | null };
 
 export type FieldPreset = {
@@ -37,7 +40,7 @@ export type FieldPreset = {
 	balls: Point[];
 };
 
-export type RobotPreset = Pick<Robot, 'speed' | 'turnSpeed' | 'lateralAcceleration'> & {
+export type RobotPreset = Pick<Robot, 'speed' | 'turnSpeed' | 'lateralAcceleration' | 'curvatureLambda'> & {
 	id: string;
 	name: string;
 	length: number;

@@ -1,14 +1,18 @@
 <script lang="ts">
-	import type { ShortestFour } from '../shortest-four';
-	import type { Proposal, ProposalId, Route } from '../types';
+	import type { RankedBallOrder } from '../shortest-four';
+	import type { OrderSearch, Proposal, ProposalId, Route } from '../types';
 
-	let { proposals, winner, selected, activeRoute, ballCount, shortestFour, pending, message, planningMs, onSelect }: {
+	let { proposals, winner, selected, activeRoute, ballCount, shortestFour, orderSearch, availableOrders, selectedOrderIndex, onOrderSelect, pending, message, planningMs, onSelect }: {
 		proposals: Proposal[];
 		winner: ProposalId | null;
 		selected: ProposalId;
 		activeRoute: Route | null;
 		ballCount: number;
-		shortestFour: ShortestFour | null;
+		shortestFour: RankedBallOrder | null;
+		orderSearch: OrderSearch;
+		availableOrders: number;
+		selectedOrderIndex: number;
+		onOrderSelect: (index: number) => void;
 		pending: boolean;
 		message: string;
 		planningMs: number | null;
@@ -23,8 +27,22 @@
 	<h2>Proposals</h2>
 	<p class="subtitle">Terminal tangency · {shortestFour ? `Shortest order · ${ballCount} ${ballCount === 1 ? 'ball' : 'balls'}` : `${ballCount} ordered ${ballCount === 1 ? 'ball' : 'balls'}`}</p>
 	{#if shortestFour}
-		<div class="order-summary" aria-label="Straight-line route distance from robot start">
-			<span>{shortestFour.distance.toFixed(2)} in from robot start</span>
+		<div class="order-summary" aria-label="Ball order estimate">
+			{#if availableOrders > 1}
+				<label class="order-picker">
+					<span>Pickup order <b>{selectedOrderIndex + 1} of {availableOrders}</b></span>
+					<input type="range" min="1" max={availableOrders} step="1" value={selectedOrderIndex + 1}
+						aria-label="Ranked pickup order" aria-valuetext={`Order ${selectedOrderIndex + 1} of ${availableOrders}`}
+						disabled={planningMs === null} oninput={(event) => onOrderSelect(event.currentTarget.valueAsNumber - 1)} />
+				</label>
+			{/if}
+			{#if orderSearch === 'distance'}
+				<span>Straight-line distance {shortestFour.distance.toFixed(2)} in</span>
+			{:else if orderSearch === 'intake-sweep'}
+				<span>Intake sweep {time(shortestFour.time)} s · {shortestFour.distance.toFixed(2)} in</span>
+			{:else}
+				<span>Straight-leg estimate {time(shortestFour.time)} s · {shortestFour.distance.toFixed(2)} in</span>
+			{/if}
 		</div>
 	{/if}
 	<div class="proposals">
@@ -33,7 +51,7 @@
 			<button class={["proposal", { active: selected === info.id }]} style:--route-color={info.color}
 				aria-pressed={selected === info.id} onclick={() => onSelect(info.id)}>
 				<span class="proposal-name"><i></i>{info.name}</span>
-				<span class="proposal-value">{info.id === 'first' ? 'Partial' : route ? `${time(route.total)} s` : pending ? 'Searching…' : 'Unavailable'}</span>
+				<span class="proposal-value">{route ? `${time(route.total)} s` : pending ? 'Searching…' : 'Unavailable'}</span>
 				{#if winner === info.id}<span class="proposal-note">Best complete</span>{/if}
 			</button>
 		{/each}
@@ -48,6 +66,10 @@
 			{#if activeRoute.curvatureTime > 0}
 				<span>Curvature delay <b>{time(activeRoute.curvatureTime)} s</b></span>
 			{/if}
+			{#if activeRoute.curvaturePenalty > 0}
+				<span>Smoothness penalty <b>{time(activeRoute.curvaturePenalty)} s</b></span>
+				<span>Planner score <b>{time(activeRoute.total + activeRoute.curvaturePenalty)} s</b></span>
+			{/if}
 		{:else if pending || message}
 			<span role="status">{message || 'Evaluating spline headings and pickup order…'}</span>
 		{:else}
@@ -61,6 +83,9 @@
 	.subtitle { font-size: 12px; color: #aab3c5; margin: 5px 0 15px; }
 	.order-summary { display: grid; gap: 4px; margin: 0 0 14px; font-size: 12px; color: #cbd6e4; }
 	.order-summary span { color: #aab3c5; }
+	.order-picker { display: grid; gap: 4px; margin-bottom: 4px; }
+	.order-picker b { color: #eff3f9; }
+	.order-picker input { width: 100%; min-width: 0; margin: 0; accent-color: #68e8c1; }
 	.proposals { display: grid; gap: 7px; }
 	.proposal { min-width: 0; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; text-align: left; padding: 11px 10px; border: 1px solid #354051; border-radius: 7px; background: #202733; color: inherit; font-size: 13px; }
 	.proposal:hover { background: #293343; }

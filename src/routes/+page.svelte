@@ -7,7 +7,7 @@
 	import ProposalList from '$lib/components/ProposalList.svelte';
 	import ReplayBar from '$lib/components/ReplayBar.svelte';
 	import SplineEditor from '$lib/components/SplineEditor.svelte';
-	import type { PickupMode, PlannerMode, PresetKind } from '$lib/types';
+	import type { OrderSearch, PickupMode, PlannerMode, PresetKind } from '$lib/types';
 	import { createWorkspace } from '$lib/workspace.svelte';
 
 	const plannerOptions: { value: PlannerMode; label: string }[] = [
@@ -17,6 +17,11 @@
 	const pickupOptions: { value: PickupMode; label: string }[] = [
 		{ value: 'shortest-four', label: 'Shortest four' },
 		{ value: 'ordered', label: 'Field order' }
+	];
+	const orderSearchOptions: { value: OrderSearch; label: string }[] = [
+		{ value: 'drive-turn', label: 'Drive + turn' },
+		{ value: 'distance', label: 'Distance only' },
+		{ value: 'intake-sweep', label: 'Intake sweep beam' }
 	];
 	const fieldDisplay = {
 		fieldSize: 144,
@@ -29,8 +34,9 @@
 	const splineLimits = { headingSamples: { min: 4, max: 60 }, handleScale: { min: 0.01, max: 2 } };
 	const beamWidthLimits = { min: 1, max: 128 };
 
-	const workspace = createWorkspace(beamWidthLimits);
+	const workspace = createWorkspace(beamWidthLimits, 3);
 	const { replay } = workspace;
+	const usingSweep = $derived(workspace.pickupMode === 'shortest-four' && workspace.orderSearch === 'intake-sweep');
 	let editorKind = $state<PresetKind | 'spline'>('field');
 	let showSplineControls = $state(false);
 	let showRobotPath = $state(true);
@@ -66,8 +72,10 @@
 	<PresetToolbar
 		fields={workspace.fields} robots={workspace.robots}
 		fieldId={workspace.field.id} robotId={workspace.robot.id} mode={workspace.mode}
-		{plannerOptions} {pickupOptions} showBeamWidth={workspace.mode === 'beam'}
+		{plannerOptions} {pickupOptions} showBeamWidth={workspace.mode === 'beam' && !usingSweep} showSweepWidth={usingSweep}
 		{beamWidthLimits} beamWidth={workspace.beamWidth} onBeamWidth={workspace.setBeamWidth}
+		{orderSearchOptions} orderSearch={workspace.orderSearch} onOrderSearch={workspace.chooseOrderSearch}
+		showOrderCount={workspace.pickupMode === 'shortest-four'} orderCount={workspace.orderCount} onOrderCount={workspace.setOrderCount}
 		onField={(id) => { workspace.chooseField(id); editorKind = 'field'; }}
 		onRobot={(id) => { workspace.chooseRobot(id); editorKind = 'robot'; }}
 		onPlanner={choosePlanner} pickupMode={workspace.pickupMode} onPickupMode={workspace.choosePickupMode}
@@ -102,7 +110,8 @@
 			<ProposalList
 				proposals={workspace.proposals} winner={workspace.winner} selected={workspace.selected}
 				activeRoute={workspace.activeRoute} ballCount={workspace.ballCount} onSelect={workspace.selectProposal}
-				shortestFour={workspace.shortestFour} pending={workspace.splinePending} message={workspace.planMessage} planningMs={workspace.planningMs}
+				shortestFour={workspace.shortestFour} orderSearch={workspace.orderSearch} availableOrders={workspace.availableOrders} selectedOrderIndex={workspace.selectedOrderIndex} onOrderSelect={workspace.selectOrder}
+				pending={workspace.splinePending} message={workspace.planMessage} planningMs={workspace.planningMs}
 			/>
 		</div>
 		<div class="replay-pane">

@@ -1,81 +1,200 @@
-import type { Point } from './types';
+import { signedTurn } from './angles';
+import { retainTopK } from './top-k';
+import type { OrderSearch, Point, Pose, Robot } from './types';
 
-type Neighbor = { index: number; distance: number };
+type BallOrder = [number] | [number, number] | [number, number, number] | [number, number, number, number];
+type Segment = { distance: number; driveTime: number; heading: number | null };
+type Arrival = { time: number; heading: number };
+type Endpoint = { index: number; cost: number };
+type OrderCandidate<Order extends BallOrder = BallOrder> = { balls: Order; cost: number };
 
-export type ShortestFour = {
-	balls: [number] | [number, number] | [number, number, number] | [number, number, number, number];
+export type RankedBallOrder = {
+	balls: readonly number[];
 	distance: number;
+	time: number;
 };
 
-function addNeighbor(neighbors: Neighbor[], candidate: Neighbor) {
-	const before = neighbors.findIndex((neighbor) =>
-		candidate.distance < neighbor.distance ||
-		(candidate.distance === neighbor.distance && candidate.index < neighbor.index)
-	);
-	if (before !== -1) neighbors.splice(before, 0, candidate);
-	else if (neighbors.length < 3) neighbors.push(candidate);
-	if (neighbors.length > 3) neighbors.pop();
+function segment(from: Point, to: Point, speed: number): Segment {
+	const x = to.x - from.x;
+	const y = to.y - from.y;
+	const distance = Math.hypot(x, y);
+	return { distance, driveTime: distance / speed, heading: distance === 0 ? null : Math.atan2(y, x) };
 }
 
-function distance(a: Point, b: Point) {
-	return Math.hypot(a.x - b.x, a.y - b.y);
+function compareOrders(a: OrderCandidate, b: OrderCandidate) {
+	const cost = a.cost - b.cost;
+	if (cost) return cost;
+	for (let i = 0; i < a.balls.length; i++) {
+		if (a.balls[i] !== b.balls[i]) return a.balls[i] - b.balls[i];
+	}
+	return 0;
 }
 
-function shortestThree(balls: readonly Point[], approach: readonly number[]): ShortestFour {
-	let best: ShortestFour = {
-		balls: [0, 1, 2],
-		distance: approach[0] + distance(balls[0], balls[1]) + distance(balls[1], balls[2])
-	};
-	for (let a = 0; a < 3; a++) {
-		for (let b = 0; b < 3; b++) {
-			if (a === b) continue;
-			const c = 3 - a - b; // The remaining index from {0, 1, 2}.
-			const length = approach[a] + distance(balls[a], balls[b]) + distance(balls[b], balls[c]);
-			if (length < best.distance) best = { balls: [a, b, c], distance: length };
+function compareEndpoints(a: Endpoint, b: Endpoint) {
+	return a.cost - b.cost || a.index - b.index;
+}
+
+function collectOrder<Order extends BallOrder>(batch: OrderCandidate<Order>[], count: number, balls: Order, cost: number) {
+	batch.push({ balls, cost });
+	if (batch.length >= 2 * count) retainTopK(batch, count, compareOrders);
+}
+
+function combineEndpoints(
+	left: Endpoint[], right: Endpoint[], b: number, c: number, middleCost: number,
+	record: (order: BallOrder, cost: number) => void
+) {
+	for (const a of left) {
+		for (const d of right) {
+			if (a.index !== d.index) record([a.index, b, c, d.index], a.cost + middleCost + d.cost);
 		}
 	}
-	return best;
 }
 
-// Shortest open route from the robot through up to four distinct balls.
-export function findShortestFour(start: Point, balls: readonly Point[]): ShortestFour | null {
-	if (balls.length === 0) return null;
-	const approach = balls.map((ball) => distance(start, ball));
-	if (balls.length === 1) return { balls: [0], distance: approach[0] };
-	if (balls.length === 2) {
-		const first = approach[0] <= approach[1] ? 0 : 1;
-		return { balls: [first, 1 - first], distance: approach[first] + distance(balls[0], balls[1]) };
-	}
-	if (balls.length === 3) return shortestThree(balls, approach);
-	const prefixes = balls.map((): Neighbor[] => []);
-	const suffixes = balls.map((): Neighbor[] => []);
-
-	for (let b = 0; b < balls.length; b++) {
-		for (let c = b + 1; c < balls.length; c++) {
-			const length = distance(balls[b], balls[c]);
-			addNeighbor(prefixes[b], { index: c, distance: approach[c] + length });
-			addNeighbor(prefixes[c], { index: b, distance: approach[b] + length });
-			addNeighbor(suffixes[b], { index: c, distance: length });
-			addNeighbor(suffixes[c], { index: b, distance: length });
+function rankDistanceOrders(
+	approach: Segment[], legs: Segment[][], k: number, record: (order: BallOrder, cost: number) => void
+) {
+	const endpoints = legs.map((row, middle) => {
+		const left: Endpoint[] = [];
+		const right: Endpoint[] = [];
+		for (const [index, leg] of row.entries()) {
+			if (index === middle) continue;
+			left.push({ index, cost: approach[index].distance + leg.distance });
+			right.push({ index, cost: leg.distance });
 		}
-	}
 
-	let best: ShortestFour | null = null;
-	for (let b = 0; b < balls.length; b++) {
-		for (let c = 0; c < balls.length; c++) {
+		// The other middle ball and the opposite endpoint can each rule out one index.
+		retainTopK(left, k + 2, compareEndpoints);
+		retainTopK(right, k + 2, compareEndpoints);
+		return { left, right };
+	});
+
+	for (const [b, row] of legs.entries()) {
+		for (const [c, middle] of row.entries()) {
 			if (b === c) continue;
-			// Excluding the other middle ball still leaves two candidates.
-			let [left, nextLeft] = prefixes[b].filter(({ index }) => index !== c);
-			let [right, nextRight] = suffixes[c].filter(({ index }) => index !== b);
-			if (left.index === right.index) {
-				if (nextLeft.distance + right.distance <= left.distance + nextRight.distance) left = nextLeft;
-				else right = nextRight;
-			}
-			const length = left.distance + distance(balls[b], balls[c]) + right.distance;
-			if (!best || length < best.distance) {
-				best = { balls: [left.index, b, c, right.index], distance: length };
+			combineEndpoints(
+				endpoints[b].left.filter(({ index }) => index !== c),
+				endpoints[c].right.filter(({ index }) => index !== b),
+				b, c, middle.distance, record
+			);
+		}
+	}
+}
+
+export function rankBallOrders(
+	start: Pose, balls: readonly Point[], robot: Pick<Robot, 'speed' | 'turnSpeed'>, k: number, orderCost: Exclude<OrderSearch, 'intake-sweep'> = 'drive-turn'
+): RankedBallOrder[] {
+	const { speed, turnSpeed } = robot;
+	const count = balls.length;
+	if (count === 0 || !Number.isSafeInteger(k) || k < 1) return [];
+	const approach = balls.map((ball) => segment(start, ball, speed));
+	const legs = balls.map((from) => balls.map((to) => segment(from, to, speed)));
+
+	function segmentTime(leg: Segment, heading: number) {
+		// A zero-length move keeps the incoming heading.
+		return leg.heading === null ? 0 : leg.driveTime + Math.abs(signedTurn(heading, leg.heading)) / turnSpeed;
+	}
+
+	function follow(previous: Arrival, leg: Segment): Arrival {
+		return { time: previous.time + segmentTime(leg, previous.heading), heading: leg.heading ?? previous.heading };
+	}
+
+	const firstArrivals = approach.map((leg) => follow({ time: 0, heading: start.heading }, leg));
+	const pairArrivals = firstArrivals.map((from, a) => legs[a].map((leg) => follow(from, leg)));
+	const best: OrderCandidate[] = [];
+	const record = (order: BallOrder, cost: number) => collectOrder(best, k, order, cost);
+	const distanceOnly = orderCost === 'distance';
+
+	if (count === 1) record([0], distanceOnly ? approach[0].distance : firstArrivals[0].time);
+	if (count === 2) {
+		record([0, 1], distanceOnly ? approach[0].distance + legs[0][1].distance : pairArrivals[0][1].time);
+		record([1, 0], distanceOnly ? approach[1].distance + legs[1][0].distance : pairArrivals[1][0].time);
+	}
+	if (count === 3) {
+		for (let a = 0; a < count; a++) {
+			for (let b = 0; b < count; b++) {
+				if (a === b) continue;
+				const c = 3 - a - b;
+				const prefix = pairArrivals[a][b];
+				const cost = distanceOnly
+					? approach[a].distance + legs[a][b].distance + legs[b][c].distance
+					: prefix.time + segmentTime(legs[b][c], prefix.heading);
+				record([a, b, c], cost);
 			}
 		}
 	}
-	return best;
+	if (count >= 4 && distanceOnly) rankDistanceOrders(approach, legs, k, record);
+	if (count >= 4 && !distanceOnly) {
+		for (let b = 0; b < count; b++) {
+			for (let c = 0; c < count; c++) {
+				const middle = legs[b][c];
+				const heading = middle.heading;
+				if (heading === null) continue;
+
+				const left: Endpoint[] = [];
+				const right: Endpoint[] = [];
+				for (let i = 0; i < count; i++) {
+					if (i === b || i === c) continue;
+					const prefix = pairArrivals[i][b];
+					left.push({ index: i, cost: prefix.time + segmentTime(middle, prefix.heading) });
+					right.push({ index: i, cost: segmentTime(legs[c][i], heading) });
+				}
+				// Fixing one endpoint rules out only one entry on the opposite side.
+				retainTopK(left, k + 1, compareEndpoints);
+				retainTopK(right, k + 1, compareEndpoints);
+				combineEndpoints(left, right, b, c, 0, record);
+			}
+		}
+
+		// Coincident middle balls have no bearing to separate the endpoint costs.
+		// Score the endpoint pairs once per location, then expand the retained pairs
+		// into distinct ball-index orders.
+		const locations = new Map<string, number[]>();
+		for (const [index, ball] of balls.entries()) {
+			const key = `${ball.x},${ball.y}`;
+			const group = locations.get(key);
+			if (group) group.push(index);
+			else locations.set(key, [index]);
+		}
+		for (const middle of locations.values()) {
+			if (middle.length < 2) continue;
+			const representative = middle[0];
+			const nearbyIndices = middle.slice(0, 4);
+			const pairs: OrderCandidate<[number, number, number, number]>[] = [];
+			for (let a = 0; a < count; a++) {
+				const prefix = pairArrivals[a][representative];
+				for (let d = 0; d < count; d++) {
+					if (a === d) continue;
+					const [b, c] = nearbyIndices.filter((index) => index !== a && index !== d);
+					if (c === undefined) continue;
+					const time = prefix.time + segmentTime(legs[representative][d], prefix.heading);
+					collectOrder(pairs, k, [a, b, c, d], time);
+				}
+			}
+			retainTopK(pairs, k, compareOrders);
+			for (const { balls: [a, , , d], cost } of pairs) {
+				let remaining = k;
+				for (const b of middle) {
+					if (!remaining) break;
+					if (b === a || b === d) continue;
+					for (const c of middle) {
+						if (c === a || c === b || c === d) continue;
+						record([a, b, c, d], cost);
+						if (--remaining === 0) break;
+					}
+				}
+			}
+		}
+	}
+
+	retainTopK(best, k, compareOrders);
+	return best.sort(compareOrders).map(({ balls: order, cost }) => {
+		let distance = approach[order[0]].distance;
+		let arrival = firstArrivals[order[0]];
+		for (let i = 1; i < order.length; i++) {
+			const leg = legs[order[i - 1]][order[i]];
+			distance += leg.distance;
+			if (distanceOnly) arrival = follow(arrival, leg);
+		}
+		return { balls: order, distance, time: distanceOnly ? arrival.time : cost };
+	});
 }

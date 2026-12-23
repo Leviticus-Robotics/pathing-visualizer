@@ -5,11 +5,11 @@ import { MinPriorityQueue } from './min-priority-queue';
 import { edgePickup, makePickupSpline, pickupControls, type PickupControls } from './pickup-leg';
 import type { SplineSettings } from './settings';
 
-type Arrival = { leg: Leg; previous: Arrival | null; time: number };
+type Arrival = { leg: Leg; previous: Arrival | null; score: number };
 type PickupState = {
 	pose: Pose;
 	collected: number;
-	remainingTime: number;
+	remainingCost: number;
 	straightFinish: Leg | null;
 	settled: boolean;
 };
@@ -31,20 +31,39 @@ const TIME_EPSILON = 1e-7;
 const ESTIMATE: CandidateStep = { kind: 'estimate' };
 
 function pickupState(pose: Pose, collected: number): PickupState {
-	return { pose, collected, remainingTime: Infinity, straightFinish: null, settled: false };
+	return { pose, collected, remainingCost: Infinity, straightFinish: null, settled: false };
 }
 
 function distance(a: Point, b: Point) {
 	return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-function midpointTimeBound([a, b, c, d]: PickupControls, robot: Robot) {
+function midpoint(a: Point, b: Point): Point {
+	return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function midpointScoreBound([a, b, c, d]: PickupControls, robot: Robot, timeBound: number) {
 	// Chords through an intermediate point and the two wrapped turns both bound the true motion below.
-	const midpoint = { x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8, y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8 };
+	const middle = { x: (a.x + 3 * b.x + 3 * c.x + d.x) / 8, y: (a.y + 3 * b.y + 3 * c.y + d.y) / 8 };
 	const heading = Math.atan2((c.y - b.y) + (d.y - a.y), (c.x - b.x) + (d.x - a.x));
-	const travel = distance(a, midpoint) + distance(midpoint, d);
-	const turn = Math.abs(signedTurn(a.heading, heading)) + Math.abs(signedTurn(heading, d.heading));
-	return travel / robot.speed + turn / robot.turnSpeed - TIME_EPSILON;
+	const travel = distance(a, middle) + distance(middle, d);
+	const leftTurn = Math.abs(signedTurn(a.heading, heading));
+	const rightTurn = Math.abs(signedTurn(heading, d.heading));
+	const time = Math.max(timeBound, travel / robot.speed + (leftTurn + rightTurn) / robot.turnSpeed - TIME_EPSILON);
+	if (robot.curvatureLambda === 0) return time;
+
+	// Split at t = 1/2. The control polygons bound arc length above, so
+	// Cauchy–Schwarz bounds the integral of squared curvature below by turn² / length.
+	const ab = midpoint(a, b);
+	const bc = midpoint(b, c);
+	const cd = midpoint(c, d);
+	const leftInner = midpoint(ab, bc);
+	const rightInner = midpoint(bc, cd);
+	const halfMiddleEdge = distance(leftInner, rightInner) / 2;
+	const leftLength = distance(a, ab) + distance(ab, leftInner) + halfMiddleEdge;
+	const rightLength = halfMiddleEdge + distance(rightInner, cd) + distance(cd, d);
+	const penalty = leftTurn ** 2 / leftLength + rightTurn ** 2 / rightLength;
+	return time + robot.curvatureLambda * penalty;
 }
 
 export class SplinePlanner {
@@ -64,7 +83,7 @@ export class SplinePlanner {
 			: [[1, 1]];
 		const start = pickupState(robot.start, 0);
 		const straightGoal = pickupState(robot.start, balls.length);
-		straightGoal.remainingTime = 0;
+		straightGoal.remainingCost = 0;
 
 		const prefixes: { to: PickupState; leg: Leg }[] = [];
 		for (let count = 1; count <= balls.length; count++) {
@@ -105,13 +124,13 @@ export class SplinePlanner {
 			const remaining = balls.slice(count);
 			for (const state of states) {
 				if (!remaining.length) {
-					state.remainingTime = 0;
+					state.remainingCost = 0;
 					continue;
 				}
 				state.straightFinish = makeStraightContinuation(state.pose, remaining, count, robot);
-				if (state.straightFinish) state.remainingTime = legDuration(state.straightFinish);
+				if (state.straightFinish) state.remainingCost = legDuration(state.straightFinish);
 				eachSpline(state, (to, bound) => {
-					state.remainingTime = Math.min(state.remainingTime, bound + to.remainingTime);
+					state.remainingCost = Math.min(state.remainingCost, bound + to.remainingCost);
 				});
 			}
 		}
@@ -119,7 +138,7 @@ export class SplinePlanner {
 		const queue = new MinPriorityQueue<Candidate>();
 		function queueArrival(from: PickupState, to: PickupState, previous: Arrival | null, step: CandidateStep, cost: number) {
 			if (to.settled) return;
-			queue.push({ from, to, previous, step, cost, priority: (previous?.time ?? 0) + cost + to.remainingTime });
+			queue.push({ from, to, previous, step, cost, priority: (previous?.score ?? 0) + cost + to.remainingCost });
 		}
 
 		function queueSplines(from: PickupState, previous: Arrival | null) {
@@ -137,7 +156,7 @@ export class SplinePlanner {
 				for (const [departure, arrival] of widths) {
 					const controls = pickupControls(from.pose, to.pose, departure * departureScale, arrival * arrivalScale);
 					if (controls) {
-						const bound = Math.max(cost, midpointTimeBound(controls, robot));
+						const bound = midpointScoreBound(controls, robot, cost);
 						queueArrival(from, to, previous, { kind: 'midpoint', controls }, bound);
 					}
 				}
@@ -148,12 +167,15 @@ export class SplinePlanner {
 				const block = balls.slice(from.collected, to.collected);
 				const leg = makePickupSpline(step.controls, block, from.collected, robot);
 				// Validation raises the edge cost. Requeue it before accepting the arrival.
-				if (leg) queueArrival(from, to, previous, { kind: 'verified', leg }, legDuration(leg));
+				if (leg) {
+					const score = legDuration(leg) + (leg.curvaturePenalty ?? 0);
+					queueArrival(from, to, previous, { kind: 'verified', leg }, score);
+				}
 				continue;
 			}
 
 			to.settled = true;
-			const arrival: Arrival = { leg: step.leg, previous, time: (previous?.time ?? 0) + cost };
+			const arrival: Arrival = { leg: step.leg, previous, score: (previous?.score ?? 0) + cost };
 			if (to.collected === balls.length) {
 				const legs: Leg[] = [];
 				for (let entry: Arrival | null = arrival; entry; entry = entry.previous) legs.push(entry.leg);

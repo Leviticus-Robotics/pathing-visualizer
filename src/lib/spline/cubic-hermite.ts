@@ -5,10 +5,6 @@ function coefficients(a: number, b: number, c: number, d: number) {
 	return [a, 3 * (b - a), 3 * (a - 2 * b + c), d - a + 3 * (b - c)];
 }
 
-function interpolate(a: Point, b: Point, t: number): Point {
-	return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-}
-
 export class CubicHermite {
 	private readonly x: number[];
 	private readonly y: number[];
@@ -80,13 +76,5 @@ export class CubicHermite {
 			...rootsOnUnitInterval(this.dx),
 			...rootsOnUnitInterval(this.dy)
 		]);
-	}
-
-	prefix(t: number): CubicHermite {
-		const [a, b, c] = this.controls;
-		const ab = interpolate(a, b, t);
-		const bc = interpolate(b, c, t);
-		const abc = interpolate(ab, bc, t);
-		return new CubicHermite([a, ab, abc, this.position(t)]);
 	}
 }

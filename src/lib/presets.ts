@@ -34,7 +34,7 @@ function refreshDefaultRobot(robot: RobotPreset): RobotPreset {
 		robot.length === previousDefault.length && robot.width === previousDefault.width &&
 		robot.speed === previousDefault.speed && robot.turnSpeed === previousDefault.turnSpeed &&
 		robot.lateralAcceleration === previousDefault.lateralAcceleration && robot.intakeSafety === defaultRobot.intakeSafety) {
-		return { ...defaultRobot };
+		return { ...defaultRobot, curvatureLambda: robot.curvatureLambda };
 	}
 	return robot;
 }
@@ -65,7 +65,7 @@ function positiveOrDefault(value: number | undefined, fallback: number) {
 }
 
 function readStoredPresets(key: string): SavedPresets | null {
-	type OptionalRobotSettings = 'speed' | 'turnSpeed' | 'lateralAcceleration' | 'intakeSafety';
+	type OptionalRobotSettings = 'speed' | 'turnSpeed' | 'lateralAcceleration' | 'intakeSafety' | 'curvatureLambda';
 	type StoredRobot = Omit<RobotPreset, OptionalRobotSettings> & Partial<Pick<RobotPreset, OptionalRobotSettings>>;
 	const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as
 		(Omit<SavedPresets, 'robots'> & { robots: StoredRobot[] }) | null;
@@ -79,7 +79,8 @@ function readStoredPresets(key: string): SavedPresets | null {
 			speed: positiveOrDefault(robot.speed, previousDefault.speed),
 			turnSpeed: positiveOrDefault(robot.turnSpeed, previousDefault.turnSpeed),
 			intakeSafety: Math.min(robot.width / 2, positiveOrDefault(robot.intakeSafety, defaultRobot.intakeSafety)),
-			lateralAcceleration: positiveOrDefault(robot.lateralAcceleration, previousDefault.lateralAcceleration)
+			lateralAcceleration: positiveOrDefault(robot.lateralAcceleration, previousDefault.lateralAcceleration),
+			curvatureLambda: positiveOrDefault(robot.curvatureLambda, defaultRobot.curvatureLambda)
 		}))
 	};
 }

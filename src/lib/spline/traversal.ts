@@ -9,8 +9,9 @@ const WEIGHTS = [0.5688888888888889, 0.4786286704993665, 0.4786286704993665, 0.2
 export class SplineTraversal {
 	private readonly samples: SplineSample[];
 	readonly spline: SplineLeg;
+	readonly curvaturePenalty: number;
 
-	constructor(curve: CubicHermite, robot: Pick<Robot, 'speed' | 'turnSpeed' | 'lateralAcceleration'>, contacts: number[]) {
+	constructor(curve: CubicHermite, robot: Pick<Robot, 'speed' | 'turnSpeed' | 'lateralAcceleration' | 'curvatureLambda'>, contacts: number[]) {
 		const interior = [
 			...curve.headingBreakpoints(), ...contacts, ...Array.from({ length: 23 }, (_, i) => (i + 1) / 24)
 		].filter((t) => t > 1e-9 && t < 1 - 1e-9);
@@ -18,6 +19,7 @@ export class SplineTraversal {
 		let distance = 0;
 		let turnTime = 0;
 		let curvatureTime = 0;
+		let curvatureSquaredIntegral = 0;
 		let previousHeading = curve.pose(0).heading;
 		this.samples = parameters.map((t, i) => {
 			const heading = curve.pose(t).heading;
@@ -38,12 +40,18 @@ export class SplineTraversal {
 					const driveTurnRate = ds / robot.speed + cross / (ds * ds * robot.turnSpeed);
 					const lateralRate = Math.sqrt(cross / (ds * robot.lateralAcceleration));
 					curvatureTime += weight * Math.max(0, lateralRate - driveTurnRate);
+
+					if (robot.curvatureLambda > 0) {
+						const curvature = cross / (ds * ds * ds);
+						curvatureSquaredIntegral += weight * ds * curvature * curvature;
+					}
 				}
 				turnTime += Math.abs(signedTurn(previousHeading, heading)) / robot.turnSpeed;
 			}
 			previousHeading = heading;
 			return { t, distance, turnTime, curvatureTime, time: distance / robot.speed + turnTime + curvatureTime };
 		});
+		this.curvaturePenalty = robot.curvatureLambda * curvatureSquaredIntegral;
 		this.spline = { controls: curve.controls, samples: this.samples };
 	}
 
