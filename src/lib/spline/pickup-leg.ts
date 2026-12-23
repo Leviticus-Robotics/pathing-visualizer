@@ -1,0 +1,61 @@
+import type { Leg, Point, Pose, Robot } from '../types';
+import { CubicHermite } from './cubic-hermite';
+import { SplineTraversal } from './traversal';
+
+const CONTACT_EPSILON = 1e-6;
+
+export function edgePickup(ball: Point, heading: number, q: number): Pose {
+	return {
+		x: ball.x + q * Math.sin(heading),
+		y: ball.y - q * Math.cos(heading),
+		heading
+	};
+}
+
+export function makePickupSpline(
+	start: Pose, end: Pose, departureScale: number, arrivalScale: number,
+	balls: Point[], firstBall: number, robot: Robot
+): Leg | null {
+	const chord = Math.hypot(end.x - start.x, end.y - start.y);
+	if (chord < CONTACT_EPSILON) return null;
+
+	const curve = CubicHermite.fromDerivatives(
+		start, end,
+		{ x: 3 * chord * departureScale * Math.cos(start.heading), y: 3 * chord * departureScale * Math.sin(start.heading) },
+		{ x: 3 * chord * arrivalScale * Math.cos(end.heading), y: 3 * chord * arrivalScale * Math.sin(end.heading) }
+	);
+	if (!curve.isRegular()) return null;
+
+	const contacts: number[] = [];
+	for (const [index, ball] of balls.entries()) {
+		const firstContact = curve.contactParameters(ball).find((t) => {
+			const pose = curve.pose(t);
+			const x = ball.x - pose.x;
+			const y = ball.y - pose.y;
+			return Math.abs(x * Math.cos(pose.heading) + y * Math.sin(pose.heading)) <= CONTACT_EPSILON &&
+				Math.hypot(x, y) <= robot.halfWidth + CONTACT_EPSILON;
+		});
+		// The last ball is constructed at the intake tip at t=1. If it is
+		// already touched earlier, the proposed arrival is not its pickup pose.
+		const last = index === balls.length - 1;
+		const contact = last ? 1 : firstContact;
+		const previous = contacts.at(-1) ?? 0;
+		if (contact === undefined || (last && firstContact !== undefined && firstContact < 1 - CONTACT_EPSILON) ||
+			contact < previous - 1e-9) return null;
+		contacts.push(Math.max(previous, contact));
+	}
+
+	const traversal = new SplineTraversal(curve, robot, contacts);
+	const finish = traversal.at(1);
+	return {
+		start, end,
+		spline: traversal.spline,
+		driveTime: finish.distance / robot.speed,
+		turnTime: finish.turnTime,
+		curvatureTime: finish.curvatureTime,
+		pickups: contacts.map((t, index) => {
+			const sample = traversal.at(t);
+			return { ...curve.pose(t), ball: firstBall + index, distance: sample.distance, elapsed: sample.time, parameter: t };
+		})
+	};
+}

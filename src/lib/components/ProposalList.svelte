@@ -1,0 +1,72 @@
+<script lang="ts">
+	import type { ShortestFour } from '../shortest-four';
+	import type { Proposal, ProposalId, Route } from '../types';
+
+	let { proposals, winner, selected, activeRoute, ballCount, shortestFour, pending, message, onSelect }: {
+		proposals: Proposal[];
+		winner: ProposalId | null;
+		selected: ProposalId;
+		activeRoute: Route | null;
+		ballCount: number;
+		shortestFour: ShortestFour | null;
+		pending: boolean;
+		message: string;
+		onSelect: (id: ProposalId) => void;
+	} = $props();
+
+	const time = (seconds: number) => seconds.toFixed(3);
+</script>
+
+<aside aria-label="Route proposals">
+	<h2>Proposals</h2>
+	<p class="subtitle">Terminal tangency · {shortestFour ? `Shortest order · ${ballCount} ${ballCount === 1 ? 'ball' : 'balls'}` : `${ballCount} ordered ${ballCount === 1 ? 'ball' : 'balls'}`}</p>
+	{#if shortestFour}
+		<div class="order-summary" aria-label="Straight-line route distance from robot start">
+			<span>{shortestFour.distance.toFixed(2)} in from robot start</span>
+		</div>
+	{/if}
+	<div class="proposals">
+		{#each proposals as info (info.id)}
+			{const route = $derived(info.route)}
+			<button class={["proposal", { active: selected === info.id }]} style:--route-color={info.color}
+				aria-pressed={selected === info.id} onclick={() => onSelect(info.id)}>
+				<span class="proposal-name"><i></i>{info.name}</span>
+				<span class="proposal-value">{info.id === 'first' ? 'Partial' : route ? `${time(route.total)} s` : pending ? 'Searching…' : 'Unavailable'}</span>
+				{#if winner === info.id}<span class="proposal-note">Best complete</span>{/if}
+			</button>
+		{/each}
+	</div>
+	<div class="details">
+		{#if activeRoute}
+			<span>Drive <b>{time(activeRoute.driveTime)} s</b></span>
+			<span>Turn <b>{time(activeRoute.turnTime)} s</b></span>
+			{#if activeRoute.curvatureTime > 0}
+				<span>Curvature delay <b>{time(activeRoute.curvatureTime)} s</b></span>
+			{/if}
+		{:else if pending || message}
+			<span role="status">{message || 'Evaluating spline headings and pickup order…'}</span>
+		{:else}
+			<span>No route found.</span>
+		{/if}
+	</div>
+</aside>
+
+<style>
+	aside { padding: 15px; min-width: 0; display: flex; flex-direction: column; }
+	.subtitle { font-size: 12px; color: #aab3c5; margin: 5px 0 15px; }
+	.order-summary { display: grid; gap: 4px; margin: 0 0 14px; font-size: 12px; color: #cbd6e4; }
+	.order-summary span { color: #aab3c5; }
+	.proposals { display: grid; gap: 7px; }
+	.proposal { min-width: 0; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px; text-align: left; padding: 11px 10px; border: 1px solid #354051; border-radius: 7px; background: #202733; color: inherit; font-size: 13px; }
+	.proposal:hover { background: #293343; }
+	.proposal.active { border-color: var(--route-color); background: color-mix(in srgb, #202733 92%, var(--route-color)); }
+	.proposal-name { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+	.proposal i { width: 17px; height: 0; border-top: 2px solid var(--route-color); }
+	.proposal-value { color: #c9d2e2; font-variant-numeric: tabular-nums; }
+	.proposal-note { font-size: 11px; padding-left: 25px; color: #8deacb; }
+	.details { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; color: #aab3c5; border-top: 1px solid #303a49; margin-top: auto; padding-top: 12px; }
+	.details b { font-weight: 650; color: #eff3f9; margin-left: 2px; font-variant-numeric: tabular-nums; }
+	aside h2 { margin: 0; font-size: 15px; font-weight: 750; }
+	aside .proposals { margin-bottom: 16px; }
+	@media (max-width: 720px) { aside { padding: 12px; } }
+</style>

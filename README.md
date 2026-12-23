@@ -1,0 +1,30 @@
+# BioBuzz Pathing Lab
+
+Run the SvelteKit app from this directory.
+
+```sh
+npm ci
+npm run dev
+```
+
+Use the Field and Robot selectors to add or switch presets. The setup editor updates the preview live. Use Save field or Save robot to persist the active draft. The field owns the robot's start pose and ball positions. The robot preset owns its length, width, drive speed (in/s), turn speed (rad/s), and lateral acceleration (in/s²). The default robot is 16 × 16 in with a drive speed of 50 in/s, a turn speed of 7 rad/s, and a lateral acceleration limit of 24 in/s². The intake spans the full width. Presets are saved in browser storage. Coordinates and robot dimensions are in inches on a 144 × 144 in field. Drag the robot or balls to update their positions, and drag the green ring to change the starting heading. Arrow keys also move a focused object or turn the focused rotation handle. Save moved balls with Save field. Select a proposal to replay it or step between pickups. The default setup is the Five-ball example with Shortest four and Hermite spline selected.
+
+The two TypeScript planners use ordered pickup contacts and terminal tangency at the intake. The field art is a backdrop. The planner does not check for obstacles or chassis clearance.
+
+## Pickup order
+
+**Field order** collects all balls in their listed order. **Shortest four** selects four balls, or every available ball if there are fewer than four. It minimizes straight-line distance from the robot’s starting position through the selected balls in pickup order. The motion planner follows that order, and the distance appears with the proposals. The field leaves balls unlabeled and grays out unselected balls.
+
+## Segmentation beam
+
+Choose **Segmentation beam** and set **K** to control how many arrival poses survive at each pickup count. Add or remove balls in the field editor. The numbered order is the required pickup order.
+
+From each retained pose, the planner incrementally extends a straight run through consecutive balls. It tries zero turn and feasible headings where a ball in the run touches an intake tip. Arrival scores add the actual time so far to the fastest one-ball straight-approach time from the arrival pose. The final layer is ranked by actual time alone.
+
+Incremental angular intersections and batched linear-time top-K selection give O(Kn²) time and O(Kn) space. The beam cap and restricted headings make this an approximation to the continuous problem.
+
+## Hermite spline
+
+Choose **Hermite spline** to open the Spline tab. The planner uses 20 evenly spaced headings by default and tries both intake edges at each heading. It keeps the fastest arrival at each pose and tests segments that collect consecutive balls. Straight departures from the start and straight finishes can use the full intake width. The editor controls the heading count, departure and arrival handle lengths relative to the chord, and whether to try nearby lengths. Toggle **Show control points** to inspect the Bézier handles on the field. **Stop** cancels the worker.
+
+The planner tries a straight continuation and both edge pickups for each sampled heading. It solves for the moving intake's contacts along each cubic and checks the order within the block. Curved arrivals at an intake tip are tangent to the ball's half-width circle. Joins share the tangent direction. The planner integrates the larger of the drive–turn and centripetal-acceleration time limits along each cubic. The curvature delay in the proposal is time added beyond the drive–turn cost. The default lateral acceleration is 24 in/s² and can be edited in the robot preset. The fixed heading grid and sampled handle lengths approximate the continuous choices.
