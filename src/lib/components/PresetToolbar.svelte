@@ -2,7 +2,7 @@
 	import type { FieldPreset, PickupMode, PlannerMode, RobotPreset } from '../types';
 
 	let {
-		fields, robots, fieldId, robotId, mode, pickupMode, beamWidth, onBeamWidth,
+		fields, robots, fieldId, robotId, mode, pickupMode, plannerOptions, pickupOptions, showBeamWidth, beamWidth, beamWidthLimits, onBeamWidth,
 		onField, onRobot, onPlanner, onPickupMode, onAddField, onAddRobot, onRun, onStop, running
 	}: {
 		fields: FieldPreset[];
@@ -11,6 +11,10 @@
 		robotId: string;
 		mode: PlannerMode;
 		pickupMode: PickupMode;
+		plannerOptions: readonly { value: PlannerMode; label: string }[];
+		pickupOptions: readonly { value: PickupMode; label: string }[];
+		showBeamWidth: boolean;
+		beamWidthLimits: { min: number; max: number };
 		beamWidth: number;
 		onBeamWidth: (width: number) => void;
 		onField: (id: string) => void;
@@ -58,20 +62,18 @@
 	<div class="control">
 		<label for="pickup-mode">Pickup order</label>
 		<select id="pickup-mode" value={pickupMode} onchange={(event) => onPickupMode(event.currentTarget.value as PickupMode)}>
-			<option value="shortest-four">Shortest four</option>
-			<option value="ordered">Field order</option>
+			{#each pickupOptions as { value, label } (value)}<option {value}>{label}</option>{/each}
 		</select>
 	</div>
 	<div class="control">
 		<label for="planner">Planner</label>
 		<div class="control-row">
 		<select id="planner" value={mode} onchange={(event) => onPlanner(event.currentTarget.value as PlannerMode)}>
-			<option value="spline">Hermite spline</option>
-			<option value="beam">Segmentation beam</option>
+			{#each plannerOptions as { value, label } (value)}<option {value}>{label}</option>{/each}
 		</select>
-		{#if mode === 'beam'}
+		{#if showBeamWidth}
 			<input class="beam-width" type="number" aria-label="Beam width K" title="Beam width K" value={beamWidth}
-				min="1" max="128" step="1" onchange={(event) => {
+				min={beamWidthLimits.min} max={beamWidthLimits.max} step="1" onchange={(event) => {
 					onBeamWidth(event.currentTarget.valueAsNumber);
 					event.currentTarget.value = String(beamWidth);
 				}} />

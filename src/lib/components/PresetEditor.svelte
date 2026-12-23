@@ -1,15 +1,17 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { FIELD_SIZE } from '../planner';
 	import type { FieldPreset, Point, PresetKind, RobotPreset } from '../types';
 
 	let {
-		kind, field, robot, fieldDirty, robotDirty, onTab, onField, onRobot,
+		kind, field, robot, fieldSize, newBallPosition, limits, fieldDirty, robotDirty, onTab, onField, onRobot,
 		onFieldName, onRobotName, onSaveField, onSaveRobot, splineEditor
 	}: {
 		kind: PresetKind | 'spline';
 		splineEditor?: Snippet;
 		field: FieldPreset;
+		fieldSize: number;
+		newBallPosition: Point;
+		limits: { nameLength: number; minBalls: number; minRobotDimension: number };
 		robot: RobotPreset;
 		fieldDirty: boolean;
 		robotDirty: boolean;
@@ -65,13 +67,13 @@
 		<div class="editor-content">
 			{#if kind === 'field'}
 				{#key field.id}
-					<label>Field name<input required maxlength="60" placeholder="New field" value={field.name}
+					<label>Field name<input required maxlength={limits.nameLength} placeholder="New field" value={field.name}
 						oninput={(event) => onFieldName(event.currentTarget.value)} /></label>
 					<fieldset>
 						<legend>Robot start (in)</legend>
-						<label>X<input type="number" min="0" max={FIELD_SIZE} step="any" required value={field.start.x}
+						<label>X<input type="number" min="0" max={fieldSize} step="any" required value={field.start.x}
 							oninput={(event) => numericInput(event, (x) => onField({ ...field, start: { ...field.start, x } }))} /></label>
-						<label>Y<input type="number" min="0" max={FIELD_SIZE} step="any" required value={field.start.y}
+						<label>Y<input type="number" min="0" max={fieldSize} step="any" required value={field.start.y}
 							oninput={(event) => numericInput(event, (y) => onField({ ...field, start: { ...field.start, y } }))} /></label>
 						<label>Heading (°)<input type="number" step="any" required value={degrees}
 							oninput={(event) => numericInput(event, (angle) => onField({ ...field, start: { ...field.start, heading: angle * Math.PI / 180 } }))} /></label>
@@ -79,27 +81,27 @@
 					{#each field.balls as ball, index}
 						<fieldset>
 							<legend>Ball {index + 1} (in)</legend>
-							<label>X<input type="number" min="0" max={FIELD_SIZE} step="any" required value={ball.x}
+							<label>X<input type="number" min="0" max={fieldSize} step="any" required value={ball.x}
 								oninput={(event) => numericInput(event, (value) => updateBall(index, 'x', value))} /></label>
-							<label>Y<input type="number" min="0" max={FIELD_SIZE} step="any" required value={ball.y}
+							<label>Y<input type="number" min="0" max={fieldSize} step="any" required value={ball.y}
 								oninput={(event) => numericInput(event, (value) => updateBall(index, 'y', value))} /></label>
-							<button class="remove-ball" type="button" disabled={field.balls.length === 1}
+							<button class="remove-ball" type="button" disabled={field.balls.length <= limits.minBalls}
 								aria-label={`Remove ball ${index + 1}`}
 								onclick={() => onField({ ...field, balls: field.balls.filter((_, i) => i !== index) })}>×</button>
 						</fieldset>
 					{/each}
 					<button class="add-ball" type="button"
-						onclick={() => onField({ ...field, balls: [...field.balls, { x: FIELD_SIZE / 2, y: FIELD_SIZE / 2 }] })}>+ Add ball</button>
+						onclick={() => onField({ ...field, balls: [...field.balls, { ...newBallPosition }] })}>+ Add ball</button>
 				{/key}
 			{:else}
 				{#key robot.id}
-					<label>Robot name<input required maxlength="60" placeholder="New robot" value={robot.name}
+					<label>Robot name<input required maxlength={limits.nameLength} placeholder="New robot" value={robot.name}
 						oninput={(event) => onRobotName(event.currentTarget.value)} /></label>
 					<fieldset>
 						<legend>Dimensions (in)</legend>
-						<label>Length<input type="number" min=".01" max={FIELD_SIZE} step="any" required value={robot.length}
+						<label>Length<input type="number" min={limits.minRobotDimension} max={fieldSize} step="any" required value={robot.length}
 							oninput={(event) => numericInput(event, (length) => onRobot({ ...robot, length }))} /></label>
-						<label>Width<input type="number" min=".01" max={FIELD_SIZE} step="any" required value={robot.width}
+						<label>Width<input type="number" min={limits.minRobotDimension} max={fieldSize} step="any" required value={robot.width}
 							oninput={(event) => numericInput(event, (width) => onRobot({ ...robot, width }))} /></label>
 					</fieldset>
 					<fieldset class="speeds">

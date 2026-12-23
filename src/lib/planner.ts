@@ -2,7 +2,6 @@ import { signedTurn } from './angles';
 import { splinePoseAt } from './spline/traversal';
 import type { Leg, Pickup, Point, Pose, Robot, Route } from './types';
 
-export const FIELD_SIZE = 144;
 export const INCHES_PER_FOOT = 12;
 const EPSILON = 1e-8;
 

@@ -1,12 +1,14 @@
 <script lang="ts">
-	import { asset } from '$app/paths';
-	import { FIELD_SIZE, signedTurn } from '../planner';
+	import { signedTurn } from '../angles';
 	import { routePath } from '../spline/svg-path';
 	import type { FieldPreset, Point, Pose, Proposal, ProposalId, RobotPreset } from '../types';
 
 	type DragTarget = number | 'robot' | 'heading';
 
-	let { fieldSetup, robot, currentPose, proposals, selected, pickedBalls, showBallLabels, showReplayRobot, showSplineControls, onMoveBall, onMoveStart, onGrab }: {
+	let { fieldSize, imageSrc, fieldLabel, fieldSetup, robot, currentPose, proposals, selected, pickedBalls, showBallLabels, showReplayRobot, showSplineControls, onMoveBall, onMoveStart, onGrab }: {
+		fieldSize: number;
+		imageSrc: string;
+		fieldLabel: string;
 		fieldSetup: FieldPreset;
 		robot: RobotPreset;
 		currentPose: Pose;
@@ -41,7 +43,7 @@
 	};
 
 	function clamp(value: number, margin = 0) {
-		return Math.max(margin, Math.min(FIELD_SIZE - margin, value));
+		return Math.max(margin, Math.min(fieldSize - margin, value));
 	}
 
 	function moveTarget(target: number | 'robot', x: number, y: number) {
@@ -120,12 +122,12 @@
 <section class="field-panel" aria-label="Interactive field">
 	<div class="field-header">
 		<h1>Field view</h1>
-		<div class="legend"><span><i></i>Intake</span><span><i></i>Ball</span><span class="field-size">144 × 144 in</span></div>
+		<div class="legend"><span><i></i>Intake</span><span><i></i>Ball</span><span class="field-size">{fieldSize} × {fieldSize} in</span></div>
 	</div>
 
-	<svg class="field" viewBox={`0 0 ${FIELD_SIZE} ${FIELD_SIZE}`} role="group" aria-label="BioBuzz field with movable robot and balls">
-		<image href={asset('/fields/biobuzz-dark.webp')} width={FIELD_SIZE} height={FIELD_SIZE} />
-		<g bind:this={field} transform={`translate(0 ${FIELD_SIZE}) scale(1 -1)`}>
+	<svg class="field" viewBox={`0 0 ${fieldSize} ${fieldSize}`} role="group" aria-label={fieldLabel}>
+		<image href={imageSrc} width={fieldSize} height={fieldSize} />
+		<g bind:this={field} transform={`translate(0 ${fieldSize}) scale(1 -1)`}>
 			{#each visiblePaths as { id, route, color } (id)}
 				{#if route}
 					<path

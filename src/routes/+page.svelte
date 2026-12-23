@@ -1,15 +1,34 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { asset } from '$app/paths';
 	import FieldView from '$lib/components/FieldView.svelte';
 	import PresetEditor from '$lib/components/PresetEditor.svelte';
 	import PresetToolbar from '$lib/components/PresetToolbar.svelte';
 	import ProposalList from '$lib/components/ProposalList.svelte';
 	import ReplayBar from '$lib/components/ReplayBar.svelte';
 	import SplineEditor from '$lib/components/SplineEditor.svelte';
-	import type { PlannerMode, PresetKind } from '$lib/types';
+	import type { PickupMode, PlannerMode, PresetKind } from '$lib/types';
 	import { createWorkspace } from '$lib/workspace.svelte';
 
-	const workspace = createWorkspace();
+	const plannerOptions: { value: PlannerMode; label: string }[] = [
+		{ value: 'spline', label: 'Hermite spline' },
+		{ value: 'beam', label: 'Segmentation beam' }
+	];
+	const pickupOptions: { value: PickupMode; label: string }[] = [
+		{ value: 'shortest-four', label: 'Shortest four' },
+		{ value: 'ordered', label: 'Field order' }
+	];
+	const fieldDisplay = {
+		fieldSize: 144,
+		imageSrc: asset('/fields/biobuzz-dark.webp'),
+		fieldLabel: 'BioBuzz field with movable robot and balls'
+	};
+	const newBallPosition = { x: fieldDisplay.fieldSize / 2, y: fieldDisplay.fieldSize / 2 };
+	const presetLimits = { nameLength: 60, minBalls: 1, minRobotDimension: 0.01 };
+	const splineLimits = { headingSamples: { min: 4, max: 60 }, handleScale: { min: 0.01, max: 2 } };
+	const beamWidthLimits = { min: 1, max: 128 };
+
+	const workspace = createWorkspace(beamWidthLimits);
 	const { replay } = workspace;
 	let editorKind = $state<PresetKind | 'spline'>('field');
 	let showSplineControls = $state(false);
@@ -43,7 +62,8 @@
 	<PresetToolbar
 		fields={workspace.fields} robots={workspace.robots}
 		fieldId={workspace.field.id} robotId={workspace.robot.id} mode={workspace.mode}
-		beamWidth={workspace.beamWidth} onBeamWidth={workspace.setBeamWidth}
+		{plannerOptions} {pickupOptions} showBeamWidth={workspace.mode === 'beam'}
+		{beamWidthLimits} beamWidth={workspace.beamWidth} onBeamWidth={workspace.setBeamWidth}
 		onField={(id) => { workspace.chooseField(id); editorKind = 'field'; }}
 		onRobot={(id) => { workspace.chooseRobot(id); editorKind = 'robot'; }}
 		onPlanner={choosePlanner} pickupMode={workspace.pickupMode} onPickupMode={workspace.choosePickupMode}
@@ -56,6 +76,7 @@
 		<div class="editor-pane">
 			<PresetEditor
 				kind={editorKind} field={workspace.field} robot={workspace.robot}
+				fieldSize={fieldDisplay.fieldSize} {newBallPosition} limits={presetLimits}
 				fieldDirty={workspace.fieldDirty} robotDirty={workspace.robotDirty}
 				onTab={(kind) => { editorKind = kind; }}
 				onField={workspace.updateField} onRobot={workspace.updateRobot}
@@ -66,7 +87,7 @@
 		</div>
 		<div class="field-pane">
 			<FieldView
-				fieldSetup={workspace.field} robot={workspace.robot} currentPose={workspace.currentPose}
+				{...fieldDisplay} fieldSetup={workspace.field} robot={workspace.robot} currentPose={workspace.currentPose}
 				proposals={workspace.proposals} selected={workspace.selected}
 				onMoveBall={workspace.moveBall} onMoveStart={workspace.moveStart} onGrab={replay.stop}
 				pickedBalls={workspace.shortestFour?.balls} showBallLabels={workspace.pickupMode === 'ordered'} showReplayRobot={replay.elapsed > 0} {showSplineControls}
@@ -90,7 +111,7 @@
 </main>
 
 {#snippet splineOptions()}
-	<SplineEditor settings={workspace.splineSettings} showControls={showSplineControls}
+	<SplineEditor settings={workspace.splineSettings} limits={splineLimits} showControls={showSplineControls}
 		onChange={workspace.updateSplineSettings} onShowControls={(visible) => { showSplineControls = visible; }} />
 {/snippet}
 

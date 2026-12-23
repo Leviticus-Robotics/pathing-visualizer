@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { SplineSettings } from '../spline/settings';
 
-	let { settings, showControls, onChange, onShowControls }: {
+	let { settings, limits, showControls, onChange, onShowControls }: {
 		settings: SplineSettings;
+		limits: { headingSamples: { min: number; max: number }; handleScale: { min: number; max: number } };
 		showControls: boolean;
 		onChange: (settings: SplineSettings) => void;
 		onShowControls: (visible: boolean) => void;
@@ -18,15 +19,15 @@
 <div class="spline-editor">
 	<fieldset>
 		<legend>Heading grid</legend>
-		<label>Heading samples<input type="number" min="4" max="60" step="1" required value={settings.headingSamples}
+		<label>Heading samples<input type="number" min={limits.headingSamples.min} max={limits.headingSamples.max} step="1" required value={settings.headingSamples}
 			onchange={(event) => numberInput(event, 'headingSamples')} /></label>
 	</fieldset>
 	<fieldset>
 		<legend>Tangent handles</legend>
 		<div class="pair">
-			<label>Departure<input type="number" min=".01" max="2" step="any" required value={Number(settings.departureScale.toFixed(4))}
+			<label>Departure<input type="number" min={limits.handleScale.min} max={limits.handleScale.max} step="any" required value={Number(settings.departureScale.toFixed(4))}
 				onchange={(event) => numberInput(event, 'departureScale')} /></label>
-			<label>Arrival<input type="number" min=".01" max="2" step="any" required value={Number(settings.arrivalScale.toFixed(4))}
+			<label>Arrival<input type="number" min={limits.handleScale.min} max={limits.handleScale.max} step="any" required value={Number(settings.arrivalScale.toFixed(4))}
 				onchange={(event) => numberInput(event, 'arrivalScale')} /></label>
 		</div>
 		<p>Handle lengths are fractions of the chord between pickups.</p>

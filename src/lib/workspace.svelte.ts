@@ -8,7 +8,7 @@ import type { SplineRequest, SplineResponse } from './spline/worker';
 import { createReplay } from './replay.svelte';
 import type { FieldPreset, PickupMode, PlannerMode, Point, Pose, ProposalId, RobotPreset, Route } from './types';
 
-export function createWorkspace() {
+export function createWorkspace(beamWidthLimits: { min: number; max: number }) {
 	let fields = $state<FieldPreset[]>([defaultField]);
 	let robots = $state<RobotPreset[]>([defaultRobot]);
 	let fieldSetup = $state(copyField(defaultField));
@@ -159,7 +159,7 @@ export function createWorkspace() {
 	}
 
 	function setBeamWidth(value: number) {
-		if (!Number.isSafeInteger(value) || value < 1 || value > 128) return;
+		if (!Number.isSafeInteger(value) || value < beamWidthLimits.min || value > beamWidthLimits.max) return;
 		beamWidth = value;
 		run();
 	}
