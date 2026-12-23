@@ -1,25 +1,16 @@
 import type { Route, Setup } from './types';
 
-export type PlannedOrders = { routes: (Route | null)[]; bestOrderIndex: number | null };
+export type PlannedOrders = { orderIndex: number; route: Route | null }[];
 
 export function planBallOrders(
 	setup: Setup,
 	orders: readonly (readonly number[])[] | null,
-	plan: (input: Setup) => Route | null,
-	scoreRoute: (route: Route) => number = (route) => route.total
+	plan: (input: Setup) => Route | null
 ): PlannedOrders {
-	if (orders === null) return { routes: [plan(setup)], bestOrderIndex: null };
+	if (orders === null) return [{ orderIndex: 0, route: plan(setup) }];
 
-	let bestOrderIndex: number | null = null;
-	let bestScore = Infinity;
-	const routes = orders.map((order, index) => {
-		const route = plan({ ...setup, balls: order.map((ball) => setup.balls[ball]) });
-		const score = route ? scoreRoute(route) : Infinity;
-		if (score < bestScore) {
-			bestScore = score;
-			bestOrderIndex = index;
-		}
-		return route;
-	});
-	return { routes, bestOrderIndex };
+	return orders.map((order, orderIndex) => ({
+		orderIndex,
+		route: plan({ ...setup, balls: order.map((ball) => setup.balls[ball]) })
+	})).sort((a, b) => (a.route?.total ?? Infinity) - (b.route?.total ?? Infinity));
 }

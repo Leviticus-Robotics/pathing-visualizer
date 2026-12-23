@@ -22,7 +22,7 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }, d
 	let selected = $state<ProposalId>('spline');
 	let beamWidth = $state(8);
 	let orderCount = $state(defaultOrderCount);
-	let orderSearch = $state<OrderSearch>('drive-turn');
+	let orderSearch = $state<OrderSearch>('distance');
 	let sweepOrders = $state.raw<RankedBallOrder[]>([]);
 	let selectedOrderIndex = $state(0);
 	let splineSettings = $state({ ...defaultSplineSettings });
@@ -39,12 +39,13 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }, d
 			? sweepOrders
 			: rankBallOrders(fieldSetup.start, fieldSetup.balls, robot, orderCount, orderSearch);
 	});
-	const shortestFour = $derived(orders?.[selectedOrderIndex] ?? null);
+	const selectedPlan = $derived(plans?.[selectedOrderIndex]);
+	const shortestFour = $derived(orders?.[selectedPlan?.orderIndex ?? 0] ?? null);
 	const ballCount = $derived(pickupMode === 'ordered' ? fieldSetup.balls.length : Math.min(fieldSetup.balls.length, 4));
 	const planMessage = $derived(ballCount === 0 ? 'Add a ball to plan a route.' : splineMessage);
-	const route = $derived(plans?.routes[selectedOrderIndex] ?? null);
+	const route = $derived(selectedPlan?.route ?? null);
 	const proposals = $derived(buildProposals(route, mode));
-	const winner = $derived(route && (orders === null || selectedOrderIndex === plans?.bestOrderIndex) ? mode : null);
+	const winner = $derived(route && selectedOrderIndex === 0 ? mode : null);
 	const activeRoute = $derived(proposals.find(({ id }) => id === selected)?.route ?? null);
 	const replay = createReplay(() => activeRoute, () => robot.speed);
 	const currentPose = $derived(replayPose(activeRoute, fieldSetup.start, replay.elapsed));
@@ -95,11 +96,11 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }, d
 			sweepOrders = ranked;
 			if (!ranked.length) {
 				splineMessage = 'The intake sweep found no complete order.';
-				applyPlans({ routes: [], bestOrderIndex: null }, sweepMs);
+				applyPlans([], sweepMs);
 				return;
 			}
 			if (mode === 'beam') {
-				applyPlans({ routes: ranked.map(({ route }) => route), bestOrderIndex: 0 }, sweepMs);
+				applyPlans(ranked.map(({ route }, orderIndex) => ({ orderIndex, route })), sweepMs);
 				return;
 			}
 		}
@@ -114,7 +115,7 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }, d
 					if (splineWorker !== worker) return;
 					cancelSpline();
 					if ('error' in data) splineMessage = data.error;
-					else applyPlans(data, sweepMs + data.planningMs);
+					else applyPlans(data.plans, sweepMs + data.planningMs);
 				};
 				worker.onerror = () => {
 					if (splineWorker !== worker) return;
@@ -132,12 +133,11 @@ export function createWorkspace(beamWidthLimits: { min: number; max: number }, d
 
 	function applyPlans(result: PlannedOrders, elapsed: number) {
 		plans = result;
-		selectedOrderIndex = result.bestOrderIndex ?? 0;
 		planningMs = elapsed;
 	}
 
 	function selectOrder(index: number) {
-		if (orders === null || !plans || !Number.isInteger(index) || index < 0 || index >= plans.routes.length) return;
+		if (orders === null || !plans || !Number.isInteger(index) || index < 0 || index >= plans.length) return;
 		selectedOrderIndex = index;
 		selectProposal(mode);
 	}
