@@ -3,8 +3,8 @@
 Run the SvelteKit app from this directory.
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
 Use the Field and Robot selectors to add or switch presets. The setup editor updates the preview live. Use Save field or Save robot to persist the active draft. The field owns the robot's start pose and ball positions. The robot preset owns its length, width, drive speed (in/s), turn speed (rad/s), and lateral acceleration (in/s²). The default robot is 16 × 16 in with a drive speed of 50 in/s, a turn speed of 7 rad/s, and a lateral acceleration limit of 24 in/s². The intake spans the full width. Presets are saved in browser storage. Coordinates and robot dimensions are in inches on a 144 × 144 in field. Drag the robot or balls to update their positions, and drag the green ring to change the starting heading. Arrow keys also move a focused object or turn the focused rotation handle. Save moved balls with Save field. Select a proposal to replay it or step between pickups. The default setup is the Five-ball example with Shortest four and Hermite spline selected.
@@ -28,3 +28,7 @@ Incremental angular intersections and batched linear-time top-K selection give O
 Choose **Hermite spline** to open the Spline tab. The planner uses 20 evenly spaced headings by default and tries both intake edges at each heading. It keeps the fastest arrival at each pose and tests segments that collect consecutive balls. Straight departures from the start and straight finishes can use the full intake width. The editor controls the heading count, departure and arrival handle lengths relative to the chord, and whether to try nearby lengths. Toggle **Show control points** to inspect the Bézier handles on the field. **Stop** cancels the worker.
 
 The planner tries a straight continuation and both edge pickups for each sampled heading. It solves for the moving intake's contacts along each cubic and checks the order within the block. Curved arrivals at an intake tip are tangent to the ball's half-width circle. Joins share the tangent direction. The planner integrates the larger of the drive–turn and centripetal-acceleration time limits along each cubic. The curvature delay in the proposal is time added beyond the drive–turn cost. The default lateral acceleration is 24 in/s² and can be edited in the robot preset. The fixed heading grid and sampled handle lengths approximate the continuous choices.
+
+## GitHub Pages
+
+Pushes to `main` build and publish the static site through GitHub Actions. The workflow uses the Pages base path when building. To preview the same path locally, run `BASE_PATH=/pathing-visualizer pnpm build` and then `pnpm preview`.
